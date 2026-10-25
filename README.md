@@ -1,4 +1,4 @@
-# `@vertice/bot-sdk`
+# `@openvertice/bot-sdk`
 
 Escreva um bot para o Vértice: ele entra num canal de texto, responde a
 comandos e — quando você quiser — entra na sala de voz como mais um par da
