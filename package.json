@@ -1,5 +1,5 @@
 {
-  "name": "vertice-sdk",
+  "name": "@openvertice/bot-sdk",
   "version": "0.1.0",
   "description": "SDK para escrever bots do Vértice: gateway, mensagens e (em breve) voz",
   "type": "module",

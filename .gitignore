@@ -1,0 +1,7 @@
+# O que não vai para o pacote publicável
+node_modules/
+dist/
+*.tgz
+
+# Credencial de verdade (o token do painel); o modelo é o `.env.example`.
+.env
