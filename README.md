@@ -74,9 +74,11 @@ await bot.start();
 
 O SDK cuida do que ninguém quer escrever duas vezes: troca o token por sessão,
 renova antes de vencer, manda batimento, retoma com `resume` e reconecta com
-espera crescente. Token girado, bot desativado ou outra conexão assumindo o
-mesmo bot **não** reconectam: `bot.estado` vira `recusado` e o erro fica em
-`bot.ultimoErro`.
+espera crescente. Falhas transitórias — servidor fora, rede caindo, sessão que
+não pôde ser renovada — são tentadas **indefinidamente** (espera de 1 s até
+30 s); desistir só acontece nos casos definitivos abaixo. Token girado, bot
+desativado ou outra conexão assumindo o mesmo bot **não** reconectam:
+`bot.estado` vira `recusado` e o erro fica em `bot.ultimoErro`.
 
 ## Mensagem de voz (áudio no chat)
 
@@ -154,6 +156,13 @@ do Node — nada de `dotenv`). Variável do ambiente ganha do arquivo, então
 rodar `node dist/exemplos/eco.js` de outro diretório.
 
 ## Testes
+
+A reconexão do gateway tem teste próprio, **sem servidor** (usa um `WebSocket`
+falso e o `dist/` compilado):
+
+```bash
+npm run build && node testes/gateway-reconexao.mjs   # backoff, recusa, queda e fechar()
+```
 
 Os testes de fumaça sobem o servidor de verdade (precisa do repositório do
 Vértice ao lado):
