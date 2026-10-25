@@ -5,3 +5,6 @@ dist/
 
 # Credencial de verdade (o token do painel); o modelo é o `.env.example`.
 .env
+
+# Credencial do npm (token de publicação) — nunca versionar.
+.npmrc
