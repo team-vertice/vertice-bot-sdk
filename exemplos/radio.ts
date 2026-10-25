@@ -1,11 +1,11 @@
-// Exemplo de voz: um bot que entra na sala de voz e toca um tom, como uma
-// rádio de teste. É o menor uso real da malha — dois destes em salas diferentes
-// já conversam entre si.
+// Voice example: a bot that joins a voice room and plays a tone, like a test
+// radio station. It is the smallest real use of the mesh — two of these in
+// different rooms already talk to each other.
 //
 //   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/exemplos/radio.js
 //
-// Ou ponha as variáveis num `.env` na raiz do pacote (modelo: `.env.example`).
-// O painel precisa liberar o canal em "canais de voz" (aba Bots).
+// Or put the variables in a `.env` at the package root (template: `.env.example`).
+// The panel must grant the channel under "voice channels" (Bots tab).
 import "./ambiente.js";
 import { Bot, Voz, criarTransporteWrtc, tocarTom } from "../src/index.js";
 
@@ -28,11 +28,11 @@ const bot = new Bot({
   log: (linha) => console.log(`[${new Date().toISOString()}] ${linha}`),
 });
 
-// `@roamhq/wrtc` é carregado só aqui: sem voz, o bot nunca precisa dele.
+// `@roamhq/wrtc` is loaded only here: without voice, the bot never needs it.
 const transporte = await criarTransporteWrtc();
-// A fonte é do transporte; o tom alimenta a fonte e a track sai dela. Sem
-// `track`, a `Voz` cria **outra** fonte e o bot publica silêncio: a track
-// chega no par, mas sem áudio nenhum.
+// The source belongs to the transport; the tone feeds the source and the track
+// comes out of it. Without `track`, `Voz` creates **another** source and the bot
+// publishes silence: the track reaches the peer, but with no audio at all.
 const fonte = transporte.criarFonteDeAudio();
 const voz = new Voz(bot, {
   transporte,
@@ -45,11 +45,13 @@ const pararTom = tocarTom({
   amplitude: 0.15,
 });
 
+/** Logs messages so the operator can see the channel while testing voice. */
 bot.on("message.created", (mensagem) => {
   if (mensagem.autorBot) return;
   console.log(`${mensagem.autor}: ${mensagem.texto ?? "(sem texto)"}`);
 });
 
+/** `!entrar` joins the configured voice channel and starts publishing the tone. */
 bot.command("entrar", { descricao: "entra na sala de voz e toca um tom" }, async ({ responder }) => {
   if (voz.canal) return void (await responder(`já estou em ${voz.canal}`));
   try {
@@ -62,16 +64,19 @@ bot.command("entrar", { descricao: "entra na sala de voz e toca um tom" }, async
   }
 });
 
+/** `!sair` leaves the voice room. */
 bot.command("sair", { descricao: "sai da sala de voz" }, async ({ responder }) => {
   voz.sair();
   await responder("saí da voz");
 });
 
+/** Logs peers as they join the room. */
 bot.on("voice.peer.joined", ({ nome }) => console.log(`entrou ${nome}`));
 
 await bot.start();
 console.log(`conectado como @${bot.bot?.usuario}; use !entrar para ir ao ar`);
 
+/** Stops the tone, leaves the room, closes the gateway and the transport. */
 const encerrar = async () => {
   pararTom();
   voz.sair();

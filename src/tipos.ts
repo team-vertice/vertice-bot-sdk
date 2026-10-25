@@ -1,144 +1,220 @@
-// Tipos do contrato do Vértice (server/bots/README.md, versão 2026-10).
-// São a fronteira: se o servidor mudar um campo, muda aqui também.
+// Types of the Vértice contract (server/bots/README.md, version 2026-10).
+// They are the boundary: if the server changes a field, it changes here too.
 
+/** Contract version this SDK implements. */
 export const CONTRATO = "2026-10";
 
+/** Gateway event families a bot may subscribe to. */
 export type Intencao = "MESSAGES" | "MEMBERS" | "ROOMS" | "PRESENCE";
 
+/** A text channel as the server grants it to this bot. */
 export interface CanalDeTexto {
+  /** Stable channel code used in every API call (for example `"MURAL"`). */
   code: string;
-  /** Nome que as pessoas veem ("Música"); cai no `code` se a sala sumiu. */
+  /** Name people see ("Música"); falls back to `code` if the room is gone. */
   nome: string;
+  /** Whether the bot may read what is posted here. */
   escutar: boolean;
+  /** Whether the bot may post here. */
   falar: boolean;
-  /** Prefixo de comando do canal; `null` = o bot recebe tudo o que pode ouvir. */
+  /** Command prefix of the channel; `null` = the bot receives everything it can hear. */
   prefixo: string | null;
 }
 
+/** A voice channel the bot is allowed to join. */
 export interface CanalDeVoz {
   code: string;
   nome: string;
 }
 
+/** STUN/TURN server handed to the WebRTC peer connection. */
 export interface ServidorIce {
+  /** One URL or a list of them (`stun:`, `turn:`). */
   urls: string | string[];
   username?: string;
   credential?: string;
 }
 
+/** Rate limits the server enforces for this bot. */
 export interface Limites {
+  /** Messages per minute. */
   mensagensPorMinuto: number;
+  /** `identify` attempts per minute. */
   identifyPorMinuto: number;
+  /** Session lifetime in seconds. */
   sessaoSegundos: number;
 }
 
-/** `GET /api/bots/gateway` */
+/** Response of `GET /api/bots/gateway`: everything this bot is allowed to do. */
 export interface Descoberta {
+  /** Contract version the server speaks; compare it with `CONTRATO`. */
   contrato: string;
+  /** The identity the server assigned to the bot. */
   bot: { id: string; usuario: string; exibicao: string };
+  /** Where to connect and how often to send heartbeats. */
   gateway: { versao: number; url: string; heartbeatMs: number };
+  /** Channels the panel granted, split by kind. */
   canais: { texto: CanalDeTexto[]; voz: CanalDeVoz[] };
+  /** Event families the panel granted. */
   intents: Intencao[];
+  /** ICE servers to use for voice. */
   iceServers: ServidorIce[];
+  /** Effective rate limits. */
   limites: Limites;
 }
 
-/** `POST /api/bots/session` */
+/** Response of `POST /api/bots/session`: a short-lived gateway credential. */
 export interface Sessao {
+  /** The session token, sent on `identify` and on message requests. */
   sessao: string;
+  /** Expiry as a Unix timestamp in milliseconds. */
   expiraEm: number;
+  /** Gateway endpoint and cadence to use with this session. */
   gateway: { versao: number; url: string; heartbeatMs: number };
 }
 
+/** A file attached to a message. */
 export interface AnexoDaMensagem {
+  /** Original file name, as uploaded. */
   nome: string;
+  /** MIME type. */
   mime: string;
+  /** Size in bytes. */
   tamanho: number;
+  /** Absolute URL to download the file. */
   url: string;
 }
 
+/** Link preview the server resolved for a message. */
 export interface PreviaDeLink {
+  /** URL the preview was built from. */
   url: string;
+  /** Page title, when the server could read one. */
   titulo: string | null;
+  /** Page description, when available. */
   descricao: string | null;
+  /** Preview image URL, when available. */
   imagem: string | null;
+  /** Site name (host) shown next to the preview. */
   site: string;
 }
 
+/** A message, as delivered by `message.created` and returned by the send routes. */
 export interface Mensagem {
+  /** Message id, unique inside the channel. */
   id: string;
+  /** Code of the channel the message belongs to. */
   sala?: string;
+  /** Display name of the author. */
   autor: string;
+  /** Author id, used to tell the bot's own messages apart. */
   autorId?: string | null;
-  /** `true` quando quem escreveu é um bot — inclusive este. */
+  /** `true` when the author is a bot — this one included. */
   autorBot: boolean;
+  /** Kind of payload the message carries. */
   tipo?: "texto" | "arquivo" | "voz";
+  /** Text content; `null` for attachments without a caption. */
   texto: string | null;
+  /** Creation time as a Unix timestamp in milliseconds. */
   criadaEm: number;
+  /** When the message was pinned, if it was. */
   fixadaEm?: number | null;
+  /** Who pinned the message. */
   fixadaPor?: string | null;
+  /** Attachment, when `tipo` is `arquivo` or `voz`. */
   arquivo?: AnexoDaMensagem | null;
+  /** Resolved link preview, when the message contains a link. */
   previa?: PreviaDeLink | null;
 }
 
 /**
- * O que chega em `voice.signal` — o `signal` do WebRTC, sem tradução.
+ * The payload of `voice.signal` — the raw WebRTC `signal`, untranslated.
  *
- * O SDP viaja em dois nomes porque os dois lados do protocolo já existiam:
- * `sdp` é o do contrato do bot (server/bots/README.md) e `description.sdp` é o
- * que o cliente do navegador lê (`client/src/types/signaling.ts`). Quem manda
- * preenche os dois; quem recebe aceita qualquer um.
+ * The SDP travels under two names because both sides of the protocol already
+ * existed: `sdp` is the bot contract's name (server/bots/README.md) and
+ * `description.sdp` is what the browser client reads
+ * (`client/src/types/signaling.ts`). Senders fill in both; receivers accept
+ * either one.
  */
 export interface SinalDeVoz {
+  /** `"offer"`, `"answer"` or `"candidate"`. */
   type?: string;
+  /** Session description, in the bot contract's name. */
   sdp?: string;
+  /** Session description, in the browser client's shape. */
   description?: { type?: string; sdp?: string };
+  /** ICE candidate, when `type` is `"candidate"`. */
   candidate?: unknown;
   [chave: string]: unknown;
 }
 
-/** Comando anunciado no `identify`: o cliente usa isso no autocompletar. */
+/** A command announced on `identify`, used by the client's autocomplete. */
 export interface ComandoAnunciado {
+  /** Command name, without the channel prefix (e.g. `"tocar"`). */
   nome: string;
+  /** Short, human-readable summary shown next to the suggestion. */
   descricao?: string;
 }
 
+/** Someone else in the voice room. */
 export interface PeerDaVoz {
+  /** Peer id inside the room. */
   id: string;
+  /** Display name. */
   nome: string;
+  /** `true` when the peer is a bot. */
   bot?: boolean;
 }
 
-/** Eventos despachados (op 0) e seus campos `d`. */
+/** Events dispatched by the gateway (op 0), keyed by event name, with the shape of their `d`. */
 export interface Eventos {
+  /** Sent once per connection, right after `identify` (or `resume`) succeeds. */
   ready: {
+    /** The bot's identity on the server. */
     bot: { id: string; usuario: string; exibicao: string };
+    /** Text channels with full settings; voice channels as bare codes. */
     canais: { texto: CanalDeTexto[]; voz: string[] };
+    /** Event families the server accepted. */
     intents: Intencao[];
-    /** Canais em que a inscrição de leitura valeu (os que existem e dão acesso). */
+    /** Channels where the read subscription took effect (they exist and grant access). */
     ouvindo: string[];
-    /** O que este processo anunciou para o autocompletar do cliente. */
+    /** Commands this process announced, for the client's autocomplete. */
     comandos: ComandoAnunciado[];
+    /** ICE servers to use for voice. */
     iceServers: ServidorIce[];
+    /** Id of the session this connection is using. */
     sessao: string;
   };
+  /** A message was posted in a channel the bot listens to. */
   "message.created": Mensagem;
   /**
-   * Chamaram o bot com `@login`/`@exibição`. Chega mesmo em canal com prefixo
-   * (onde `message.created` não viria) e, em canal sem prefixo, junto com ele.
+   * Someone called the bot with `@login`/`@display`.
+   *
+   * Arrives even in channels with a prefix (where `message.created` would not)
+   * and, in channels without a prefix, alongside it.
    */
   mention: Mensagem;
+  /** A message was deleted; `sala` is the channel code it belonged to. */
   "message.deleted": { id: string; sala: string };
+  /** An operation failed; `codigo` tells channel errors from voice errors. */
   error: { codigo: string; mensagem: string };
+  /** The bot is now in the voice room. */
   "voice.joined": {
+    /** Channel code. */
     code: string;
+    /** Channel name. */
     nome: string;
-    /** O id do bot na sala: resolve a oferta cruzada (glare). */
+    /** The bot's id in the room: it settles the crossed offer (glare). */
     eu: string;
+    /** Peers already in the room. */
     peers: PeerDaVoz[];
   };
+  /** Another peer joined the voice room. */
   "voice.peer.joined": PeerDaVoz;
+  /** Another peer left the voice room. */
   "voice.peer.left": { id: string };
+  /** The bot left (or was removed from) the voice room. */
   "voice.left": { code: string; motivo: string };
+  /** WebRTC signaling addressed to this bot by peer `de`. */
   "voice.signal": { de: string; signal: SinalDeVoz };
 }

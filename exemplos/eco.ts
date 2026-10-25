@@ -1,10 +1,10 @@
-// Exemplo mínimo: um bot que repete o que ouve, sem responder a si mesmo.
+// Minimal example: a bot that repeats what it hears, without answering itself.
 //
 //   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/exemplos/eco.js
 //
-// Ou ponha as variáveis num `.env` na raiz do pacote (modelo: `.env.example`):
-// o exemplo carrega o arquivo sozinho. O token sai do painel administrativo
-// (aba Bots) e aparece uma única vez.
+// Or put the variables in a `.env` at the package root (template: `.env.example`):
+// the example loads that file on its own. The token comes from the admin panel
+// (Bots tab) and is shown only once.
 import "./ambiente.js";
 import { Bot } from "../src/index.js";
 
@@ -24,27 +24,32 @@ const bot = new Bot({
   log: (linha) => console.log(`[${new Date().toISOString()}] ${linha}`),
 });
 
+/** Prints who the bot is and which channels it is actually listening to. */
 bot.on("ready", (dados) => {
   console.log(`pronto: @${dados.bot.usuario}, ouvindo ${dados.ouvindo.join(", ") || "nada"}`);
 });
 
+/** Logs every message that is not the bot's own. */
 bot.on("message.created", (mensagem) => {
-  // Sem este filtro o bot conversaria consigo mesmo para sempre.
+  // Without this filter the bot would talk to itself forever.
   if (mensagem.autorBot) return;
   console.log(`${mensagem.autor}: ${mensagem.texto ?? "(sem texto)"}`);
 });
 
-// `!eco <texto>` devolve o texto; `!ping` responde pong.
-// Ser chamado com `@eco` também conta — vale até em canal com prefixo.
+// `!eco <texto>` returns the text; `!ping` answers pong.
+// Being called as `@eco` also counts — even in a channel with a prefix.
+/** `!ping` → `pong`. */
 bot.command("ping", { descricao: "responde pong" }, async ({ responder }) => {
   await responder("pong");
 });
 
+/** Answers when someone calls the bot with `@login`/`@display`. */
 bot.on("mention", async (mensagem) => {
   if (mensagem.autorBot) return;
   await bot.enviar(mensagem.sala ?? "PATIO", `me chamou, ${mensagem.autor}?`);
 });
 
+/** `!eco <texto>` repeats whatever came after the command. */
 bot.command("eco", { descricao: "repete o que veio depois do comando" }, async ({ resto, responder }) => {
   await responder(resto || "(nada para repetir)");
 });
@@ -52,6 +57,7 @@ bot.command("eco", { descricao: "repete o que veio depois do comando" }, async (
 await bot.start();
 console.log(`conectado como @${bot.bot?.usuario}`);
 
+// Close the gateway on Ctrl-C / SIGTERM instead of leaving the socket open.
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
   process.on(sinal, () => {
     void bot.stop().finally(() => process.exit(0));

@@ -1,21 +1,36 @@
-// WAV de um tom puro — sem arquivo de exemplo no repositório e sem dependência.
+// WAV of a pure tone — no sample file in the repository and no dependency.
 //
-// Serve para dois casos: mandar um "recado" de voz no chat e testar o caminho de
-// upload sem precisar de um áudio gravado.
+// It serves two purposes: sending a voice "note" to the chat and exercising the
+// upload path without needing a recorded audio file.
 const CABECALHO = 44;
 
+/** Shape of the generated WAV. Every field is optional. */
 export interface OpcoesDoWav {
-  /** Duração em segundos. */
+  /** Duration in seconds (clamped to a 0.05 s minimum). */
   segundos?: number;
+  /** Frequency in Hz. 440 is concert A. */
   frequencia?: number;
   /** 0…1. */
   amplitude?: number;
+  /** Sample rate in Hz; 48 kHz matches the voice transport. */
   sampleRate?: number;
 }
 
 /**
- * PCM 16 bits, mono, little-endian — o que qualquer player e o `<audio>` do
- * cliente tocam sem conversão.
+ * Builds an in-memory WAV file containing a sine wave.
+ *
+ * Output is 16-bit PCM, mono, little-endian — what any player and the client's
+ * `<audio>` element can play without conversion. Useful to post a quick voice
+ * message (`bot.enviarVoz`) or to test the upload path end to end.
+ *
+ * @param options Tone and container parameters; defaults to one second at 440 Hz.
+ * @returns The complete `.wav` file as bytes, header included.
+ *
+ * @example
+ * ```ts
+ * const wav = wavDeTom({ segundos: 2, frequencia: 330, amplitude: 0.2 });
+ * await bot.enviarVoz("MURAL", wav, { nome: "recado.wav" });
+ * ```
  */
 export function wavDeTom({
   segundos = 1,

@@ -1,10 +1,10 @@
-// Exemplo: o bot manda um recado de voz no chat.
+// Example: the bot posts a voice note to the chat.
 //
 //   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/exemplos/recado.js
 //
-// Ou ponha as variáveis num `.env` na raiz do pacote (modelo: `.env.example`).
-// O áudio é gerado na hora (`wavDeTom`) para o exemplo não precisar de arquivo;
-// trocar por `readFile("recado.ogg")` é a mesma chamada `enviarVoz`.
+// Or put the variables in a `.env` at the package root (template: `.env.example`).
+// The audio is generated on the fly (`wavDeTom`) so the example needs no file;
+// swapping it for `readFile("recado.ogg")` is the same `enviarVoz` call.
 import "./ambiente.js";
 import { Bot, wavDeTom } from "../src/index.js";
 
@@ -26,8 +26,9 @@ const bot = new Bot({
   log: (linha) => console.log(`[${new Date().toISOString()}] ${linha}`),
 });
 
+/** `!recado` generates a one-second tone and uploads it as a voice message. */
 bot.command("recado", { descricao: "manda um recado de voz (tom de 1 s)" }, async ({ responder }) => {
-  // Frequência muda com o tamanho do texto só para cada recado soar diferente.
+  // The frequency changes with the text length only so each note sounds different.
   const texto = "recado";
   const wav = wavDeTom({
     segundos: 1,
@@ -39,6 +40,7 @@ bot.command("recado", { descricao: "manda um recado de voz (tom de 1 s)" }, asyn
   if (!mensagem.arquivo) await responder("o recado saiu sem arquivo — confira o painel");
 });
 
+/** Logs what arrives in the channel, for operator feedback. */
 bot.on("message.created", (mensagem) => {
   if (mensagem.autorBot) return;
   console.log(`${mensagem.autor}: ${mensagem.texto ?? `(${mensagem.tipo})`}`);
@@ -47,5 +49,6 @@ bot.on("message.created", (mensagem) => {
 await bot.start();
 console.log(`conectado como @${bot.bot?.usuario}; use !recado no canal ${CANAL}`);
 
+// Close the gateway on Ctrl-C / SIGTERM instead of leaving the socket open.
 for (const sinal of ["SIGINT", "SIGTERM"] as const)
   process.on(sinal, () => void bot.stop().finally(() => process.exit(0)));

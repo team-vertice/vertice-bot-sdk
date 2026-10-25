@@ -1,8 +1,20 @@
-// HTTP dos bots: descoberta, sessão e as rotas de mensagem. Sem dependência:
-// `fetch` é global no Node 22+.
+// Bot HTTP layer: discovery, session and the message routes. Dependency-free:
+// `fetch` is global on Node 22+.
 import type { Descoberta, Intencao, Mensagem, Sessao } from "./tipos.js";
 
+/**
+ * Error thrown for every non-2xx response from the bot API.
+ *
+ * It carries the HTTP status and, when the server sends one, the machine-readable
+ * `codigo` (e.g. `"canal"`, `"voz"`), so callers can react to the cause instead
+ * of parsing the message.
+ */
 export class ErroDaApi extends Error {
+  /**
+   * @param mensagem Human-readable message taken from the server payload.
+   * @param status HTTP status code of the failed response.
+   * @param codigo Server error code, when the payload provided one.
+   */
   constructor(
     mensagem: string,
     readonly status: number,
@@ -13,22 +25,35 @@ export class ErroDaApi extends Error {
   }
 }
 
+/** Credentials and transport used by every {@link Http} call. */
 export interface OpcoesHttp {
-  /** Base do servidor, ex.: `https://vertice.exemplo` (padrão: `http://localhost:8080`). */
+  /** Server base URL, e.g. `https://vertice.example` (default: `http://localhost:8080`). */
   baseUrl?: string;
-  /** Token do bot (`vtb_…`), copiado do painel. */
+  /** Bot token (`vtb_…`), copied from the admin panel. */
   token: string;
-  /** Injetável em teste; o padrão é o `fetch` global. */
+  /** Injectable for tests; defaults to the global `fetch`. */
   fetch?: typeof fetch;
 }
 
+/** Trailing slashes, removed so every path can safely start with `/`. */
 const SEM_BARRA = /\/+$/;
 
+/**
+ * Minimal HTTP client for the `/api/bots/*` routes.
+ *
+ * Requests authenticate as `Bot <token>` until a session exists, then as
+ * `Bearer <sessao>` — the form the server expects on message routes. There is
+ * no runtime dependency: it uses the global `fetch` from Node 22+.
+ */
 export class Http {
   readonly #base: string;
   readonly #token: string;
   readonly #fetch: typeof fetch;
 
+  /**
+   * @param options Base URL, bot token and an optional `fetch` implementation.
+   * @throws {Error} When the token is missing or empty.
+   */
   constructor({ baseUrl = "http://localhost:8080", token, fetch: buscar }: OpcoesHttp) {
     if (!token) throw new Error("Falta o token do bot (o `vtb_…` do painel).");
     this.#base = baseUrl.replace(SEM_BARRA, "");
@@ -36,6 +61,15 @@ export class Http {
     this.#fetch = buscar ?? globalThis.fetch;
   }
 
+  /**
+   * Performs a JSON request and unwraps the response.
+   *
+   * @typeParam T Expected shape of the response body.
+   * @param caminho Path relative to the base URL (e.g. `/api/bots/gateway`).
+   * @param options HTTP method, session token and JSON body.
+   * @returns The parsed body, or `null` when the server sent no content.
+   * @throws {ErroDaApi} When the response status is not 2xx.
+   */
   async #pedir<T>(
     caminho: string,
     {
@@ -46,7 +80,7 @@ export class Http {
   ): Promise<T> {
     const cabecalhos: Record<string, string> = {
       Accept: "application/json",
-      // O token vale sempre; a sessão só quando já se tem uma em mãos.
+      // The bot token always works; the session only once one is in hand.
       Authorization: sessao ? `Bearer ${sessao}` : `Bot ${this.#token}`,
     };
     let envio: string | undefined;
@@ -77,17 +111,37 @@ export class Http {
     return dados as T;
   }
 
-  /** Tudo o que este bot pode fazer, do jeito que o servidor configurou. */
+  /**
+   * Fetches the discovery document: what this bot may do, as configured in the panel.
+   *
+   * @returns Channels, intents, ICE servers and rate limits granted to the bot.
+   * @throws {ErroDaApi} When the token is rejected.
+   */
   descobrir(): Promise<Descoberta> {
     return this.#pedir<Descoberta>("/api/bots/gateway");
   }
 
-  /** Token → sessão curta (15 min). O SDK renova sozinho antes de vencer. */
+  /**
+   * Exchanges the bot token for a short-lived session (15 minutes).
+   *
+   * The SDK renews it on its own shortly before it expires.
+   *
+   * @returns The new session and its expiry.
+   * @throws {ErroDaApi} When the token is invalid or the bot is disabled.
+   */
   abrirSessao(): Promise<Sessao> {
     return this.#pedir<Sessao>("/api/bots/session", { metodo: "POST" });
   }
 
-  /** Manda uma mensagem pelo HTTP (o gateway faz o mesmo por WebSocket). */
+  /**
+   * Posts a text message over HTTP (the gateway can do the same over WebSocket).
+   *
+   * @param code Channel code.
+   * @param texto Message content.
+   * @param sessao Session token; when absent, the bot token is used.
+   * @returns The message the server created (id, timestamp, …).
+   * @throws {ErroDaApi} When the channel does not exist or the bot cannot post.
+   */
   async enviar(code: string, texto: string, sessao?: string): Promise<Mensagem> {
     const resposta = await this.#pedir<{ mensagem: Mensagem }>(
       `/api/bots/channels/${encodeURIComponent(code)}/messages`,
@@ -96,6 +150,14 @@ export class Http {
     return resposta.mensagem;
   }
 
+  /**
+   * Reads one page of channel history (up to 100 messages).
+   *
+   * @param code Channel code.
+   * @param options `antesDe` to page backwards; `sessao` to authenticate with a session.
+   * @returns The page, plus `temMais` telling whether another page exists.
+   * @throws {ErroDaApi} When the bot cannot read the channel.
+   */
   historico(
     code: string,
     { antesDe, sessao }: { antesDe?: number; sessao?: string } = {},
@@ -108,8 +170,16 @@ export class Http {
   }
 
   /**
-   * Arquivo (ou áudio de voz) num canal: o corpo vai cru, com o tipo no
-   * cabeçalho — o mesmo caminho do upload do chat, sem multipart.
+   * Uploads a file (or a voice message) to a channel.
+   *
+   * The body goes raw, with the type in the headers — the same path the chat
+   * upload uses, without multipart.
+   *
+   * @param code Channel code.
+   * @param corpo File bytes.
+   * @param options File name, MIME type, whether it is a voice message, and session.
+   * @returns The message the server created.
+   * @throws {ErroDaApi} When the upload fails or the response carries no message.
    */
   async enviarArquivo(
     code: string,
@@ -128,7 +198,7 @@ export class Http {
         headers: {
           Authorization: sessao ? `Bearer ${sessao}` : `Bot ${this.#token}`,
           "Content-Type": mime,
-          // O servidor desfaz o percentual: nome com acento passa inteiro.
+          // The server undoes the percent-encoding, so accented names survive intact.
           "X-Vertice-Nome": encodeURIComponent(nome),
           "X-Vertice-Tipo": tipo,
         },
@@ -152,7 +222,14 @@ export class Http {
     return dados.mensagem;
   }
 
-  /** Só o que o próprio bot escreveu (o servidor recusa o resto). */
+  /**
+   * Deletes one of the bot's own messages (the server refuses anyone else's).
+   *
+   * @param code Channel code the message belongs to.
+   * @param id Message id.
+   * @param sessao Session token; when absent, the bot token is used.
+   * @throws {ErroDaApi} When the message is not the bot's or is already gone.
+   */
   async apagar(code: string, id: string, sessao?: string): Promise<void> {
     await this.#pedir<null>(
       `/api/bots/messages/${encodeURIComponent(id)}?canal=${encodeURIComponent(code)}`,
@@ -160,7 +237,12 @@ export class Http {
     );
   }
 
-  /** Intents que o servidor liberou, para quem quer conferir antes de conectar. */
+  /**
+   * Lists the intents the server granted, for callers that want to check before connecting.
+   *
+   * @returns The intent names granted to this bot.
+   * @throws {ErroDaApi} When discovery fails.
+   */
   async intents(): Promise<Intencao[]> {
     return (await this.descobrir()).intents;
   }

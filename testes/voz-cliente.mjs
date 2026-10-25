@@ -1,11 +1,11 @@
-// O bot falando com um cliente do **navegador**, não com outro bot.
+// The bot talking to a **browser** client, not to another bot.
 //
-// O navegador manda o SDP em `description` (client/src/types/signaling.ts) e o
-// contrato do bot fala `sdp` (server/bots/README.md). Este roteiro prova os dois
-// lados: primeiro com transporte falso (os dois formatos, nas duas direções) e
-// depois de ponta a ponta, com um "cliente" de verdade no wrtc — a oferta do bot
-// chega no formato do navegador, o navegador responde, e o tom de 440 Hz sai do
-// outro lado (pico > 0, ou seja: não é silêncio).
+// The browser sends SDP in `description` (client/src/types/signaling.ts) and the
+// bot contract speaks `sdp` (server/bots/README.md). This script proves both
+// sides: first with a fake transport (both formats, both directions) and then
+// end to end, with a real "client" on wrtc — the bot's offer arrives in the
+// browser format, the browser answers, and the 440 Hz tone comes out on the
+// other side (peak > 0, that is: not silence).
 //
 //   npm run build && node testes/voz-cliente.mjs
 import assert from "node:assert/strict";
@@ -17,8 +17,14 @@ import { Bot, Voz, criarTransporteWrtc, tocarTom } from "../dist/src/index.js";
 
 const { RTCPeerConnection, nonstandard } = wrtc;
 
-// ---- 1. Unidade: os dois nomes do SDP, com transporte e bot de mentira ------
+// ---- 1. Unit: both SDP names, with a fake transport and a fake bot ----------
 
+/**
+ * Builds a minimal {@link Bot} stand-in: it records actions and lets the test
+ * emit gateway events by hand.
+ *
+ * @returns {object} A fake bot with `emitir`, `mudarEstado` and the recorded actions.
+ */
 function botFalso() {
   const ouvintes = new Map();
   const acoes = [];
@@ -48,6 +54,12 @@ function botFalso() {
   };
 }
 
+/**
+ * Builds a transport stand-in whose connections record the descriptions they
+ * receive, so the test can assert what the mesh applied.
+ *
+ * @returns {object} A fake transport exposing the connections it created.
+ */
 function transporteFalso() {
   const conexoes = [];
   return {
@@ -92,6 +104,11 @@ function transporteFalso() {
   };
 }
 
+/**
+ * Wires a {@link Voz} to the fake bot and the fake transport, capturing logs.
+ *
+ * @returns {{ bot: object, transporte: object, logs: string[], voz: import("../dist/src/index.js").Voz }}
+ */
 function vozDeMentira() {
   const bot = botFalso();
   const transporte = transporteFalso();
@@ -104,6 +121,15 @@ function vozDeMentira() {
   return { bot, transporte, logs, voz };
 }
 
+/**
+ * Waits for a signal the fake bot has already sent that matches `teste`.
+ *
+ * @param {object} bot Fake bot to inspect.
+ * @param {(sinal: any) => unknown} teste Predicate applied to every signal.
+ * @param {number} [ms] Timeout in milliseconds.
+ * @returns {Promise<any>} The first matching signal.
+ * @throws {Error} When the bot sends no matching signal in time.
+ */
 const esperarSinal = async (bot, teste, ms = 1000) => {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
@@ -116,7 +142,7 @@ const esperarSinal = async (bot, teste, ms = 1000) => {
 
 
 {
-  // O bot oferece: `sdp` para o contrato do bot, `description` para o navegador.
+  // The bot offers: `sdp` for the bot contract, `description` for the browser.
   const { bot, transporte, logs } = vozDeMentira();
   bot.emitir("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
   bot.emitir("voice.peer.joined", { id: "pessoa-1", nome: "Ana" });
@@ -134,7 +160,7 @@ const esperarSinal = async (bot, teste, ms = 1000) => {
 }
 
 {
-  // O cliente oferece no formato do navegador: o bot tem de responder.
+  // The client offers in the browser format: the bot has to answer.
   const { bot, transporte, logs } = vozDeMentira();
   bot.emitir("voice.signal", {
     de: "pessoa-2",
@@ -159,7 +185,7 @@ const esperarSinal = async (bot, teste, ms = 1000) => {
 }
 
 {
-  // A resposta do navegador também vem em `description`.
+  // The browser's answer also arrives in `description`.
   const { bot, transporte, logs } = vozDeMentira();
   bot.emitir("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
   bot.emitir("voice.peer.joined", { id: "pessoa-3", nome: "Bia" });
@@ -189,9 +215,9 @@ console.log(
 );
 
 {
-  // Gateway caiu: a vaga na sala se perdeu (o servidor libera no fechamento do
-  // socket). O `voz.canal` precisa voltar a null, senão `entrar` responde
-  // "já estou em …" para sempre.
+  // The gateway dropped: the seat in the room is gone (the server releases it
+  // when the socket closes). `voz.canal` must go back to null, otherwise
+  // `entrar` answers "already in …" forever.
   const { bot, transporte, voz } = vozDeMentira();
   bot.emitir("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
   bot.emitir("voice.peer.joined", { id: "pessoa-4", nome: "Caio" });
@@ -201,7 +227,7 @@ console.log(
   assert.equal(voz.canal, null, "o bot precisa soltar a sala quando o gateway cai");
   assert.equal(transporte.conexoes[0].closed, true, "as conexões velhas precisam fechar");
 
-  // E entrar de novo volta a funcionar.
+  // And joining again works.
   const entrada = voz.entrar("PATIO");
   bot.emitir("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:2", peers: [] });
   assert.equal((await entrada).code, "PATIO");
@@ -210,7 +236,7 @@ console.log(
 
 console.log("Reconexão: a vaga na voz é soltada e o `entrar` volta a valer");
 
-// ---- 2. Ponta a ponta: bot ↔ "navegador" com áudio de verdade --------------
+// ---- 2. End to end: bot ↔ "browser" with real audio -------------------------
 
 const raiz = new URL("../../", import.meta.url).pathname;
 const pasta = mkdtempSync(join(tmpdir(), "sdk-voz-cliente-"));
@@ -245,6 +271,14 @@ const criado = await (
 ).json();
 
 const doHumano = [];
+/**
+ * Waits for a message from the server that matches `teste`, newest first.
+ *
+ * @param {(mensagem: any) => unknown} teste Predicate applied to each message.
+ * @param {number} [ms] Timeout in milliseconds.
+ * @returns {Promise<any>} The most recent matching message.
+ * @throws {Error} When nothing matches before the timeout.
+ */
 const esperarDoHumano = async (teste, ms = 8000) => {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
@@ -255,7 +289,7 @@ const esperarDoHumano = async (teste, ms = 8000) => {
   throw new Error("não chegou o evento esperado do servidor");
 };
 
-// O "navegador": entra como convidado, igual ao cliente de verdade.
+// The "browser": joins as a guest, exactly like the real client.
 const humano = new WebSocket(baseUrl.replace("http", "ws"));
 humano.addEventListener("message", (evento) =>
   doHumano.push(JSON.parse(String(evento.data))),
@@ -312,7 +346,7 @@ try {
     "o convidado é o par que já estava na sala",
   );
 
-  // A oferta do bot tem de chegar com os dois nomes — é o que o navegador lê.
+  // The bot's offer must arrive under both names — that is what the browser reads.
   const sinal = await esperarDoHumano(
     (m) => m.type === "signal" && m.signal?.type === "offer",
   );
@@ -320,13 +354,13 @@ try {
   assert.ok(sinal.signal.sdp, "o contrato do bot continua em `sdp`");
   assert.ok(sinal.signal.description?.sdp, "o navegador lê `description.sdp`");
 
-  // O cliente aplica do mesmo jeito que `pares.ts`: `sinal.description`.
+  // The client applies it the same way `pares.ts` does: `sinal.description`.
   await pc.setRemoteDescription(sinal.signal.description);
   for (const candidato of candidatosPendentes.splice(0))
     await pc.addIceCandidate(candidato).catch(() => undefined);
   const resposta = await pc.createAnswer();
   await pc.setLocalDescription(resposta);
-  // E responde no formato do navegador: `{ type: "answer", description }`.
+  // And it answers in the browser format: `{ type: "answer", description }`.
   humano.send(
     JSON.stringify({
       type: "signal",
@@ -335,7 +369,7 @@ try {
     }),
   );
 
-  // Candidatos do bot chegam em `candidate`, igual dos dois lados.
+  // The bot's candidates arrive in `candidate`, the same on both sides.
   const prazo = Date.now() + 15_000;
   while (Date.now() < prazo) {
     for (const mensagem of doHumano.splice(0)) {

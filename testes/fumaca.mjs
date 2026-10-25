@@ -1,6 +1,6 @@
-// Fumaça do SDK contra o servidor de verdade: dois bots no mesmo canal, um
-// responde ao comando do outro. Sem cliente, sem navegador — só o pacote como
-// ele é publicado (`dist/`).
+// Smoke test of the SDK against the real server: two bots in the same channel,
+// one answers the other's command. No client, no browser — just the package as
+// it is published (`dist/`).
 //
 //   node testes/fumaca.mjs
 import assert from "node:assert/strict";
@@ -22,12 +22,25 @@ delete process.env.VERTICE_CHAT_S3_ENDPOINT;
 const { startVerticeServer } = await import(join(raiz, "server/server.js"));
 const servidor = await startVerticeServer({ port: 0, chat: { dados: pasta } });
 const basic = `Basic ${Buffer.from("admin:senha-do-painel-123").toString("base64")}`;
+/**
+ * Calls the admin panel API with the test admin credentials.
+ *
+ * @param {string} caminho Path on the panel server (e.g. `/api/bots`).
+ * @param {RequestInit} [opcoes] Extra `fetch` options.
+ * @returns {Promise<Response>} The panel response.
+ */
 const painel = (caminho, opcoes = {}) =>
   fetch(`http://127.0.0.1:${servidor.painel.porta}${caminho}`, {
     ...opcoes,
     headers: { Authorization: basic, ...(opcoes.headers ?? {}) },
   });
 
+/**
+ * Creates a bot through the admin panel and returns the creation payload.
+ *
+ * @param {string} nome Bot name; the server derives the login from it.
+ * @returns {Promise<{ token: string, bot: { id: string, usuario: string } }>}
+ */
 async function criarBot(nome) {
   const resposta = await painel("/api/bots", {
     method: "POST",
@@ -42,7 +55,16 @@ async function criarBot(nome) {
   return resposta.json();
 }
 
-/** Espera um evento que satisfaça o teste, dentro da lista que já chegou. */
+/**
+ * Waits for an event that satisfies the predicate inside the list that has
+ * already arrived.
+ *
+ * @param {unknown[]} lista Events collected so far.
+ * @param {(item: any) => unknown} teste Predicate applied to every item.
+ * @param {number} [ms] Timeout in milliseconds.
+ * @returns {Promise<any>} The first matching event.
+ * @throws {Error} When no event matches before the timeout.
+ */
 async function esperar(lista, teste, ms = 5000) {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
@@ -80,7 +102,7 @@ try {
   assert.equal(a.estado, "pronto");
   assert.deepEqual(a.canais?.texto.map((c) => c.code), ["PATIO"]);
 
-  // B manda o comando; A recebe como mensagem de bot e responde.
+  // B sends the command; A receives it as a bot message and replies.
   const comando = await b.enviar("PATIO", "!ping");
   assert.equal(comando.texto, "!ping");
   assert.equal(comando.autorBot, true);
@@ -89,8 +111,9 @@ try {
   assert.equal(vistoPorA.autorId, criadoB.bot.id, "A reconhece o autor bot");
   assert.equal(vistoPorA.sala, "PATIO");
 
-  // A resposta existe e é do bot A — mas não volta como evento: o canal tem
-  // prefixo `!`, então só o que começa com ele é entregue ao bot.
+  // The reply exists and belongs to bot A — but it does not come back as an
+  // event: the channel has a `!` prefix, so only messages that start with it
+  // are delivered to the bot.
   await esperar([() => ultimaResposta], (fn) => fn() !== null);
   assert.equal(ultimaResposta.texto, "pong");
   assert.equal(ultimaResposta.sala, "PATIO");
@@ -99,23 +122,23 @@ try {
   assert.equal(recebidasB.filter((m) => m.texto === "pong").length, 0);
   assert.equal(recebidasA.filter((m) => m.texto === "pong").length, 0);
 
-  // A não executa os próprios comandos: um só "pong" no histórico.
+  // A does not run its own commands: exactly one "pong" in the history.
   const historico = await a.historico("PATIO");
   assert.equal(historico.mensagens.filter((m) => m.texto === "pong").length, 1);
 
-  // Apagar o comando (do B) chega ao A como `message.deleted`.
+  // Deleting the command (B's) reaches A as `message.deleted`.
   await b.apagar("PATIO", comando.id);
   const apagada = await esperar(apagadasA, (d) => d.id === comando.id);
   assert.equal(apagada.sala, "PATIO");
 
-  // O que o bot anuncia vai no `identify`: o cliente usa para o autocompletar.
+  // What the bot announces goes in `identify`: the client uses it for autocomplete.
   const pronto = prontidoesA[0];
   assert.ok(pronto, "o ready precisa ter chegado");
   assert.deepEqual(pronto.comandos, [
     { nome: "ping", descricao: "responde pong" },
   ]);
 
-  // ---- menção: em canal com prefixo, `@eco` chega mesmo sem o `!`
+  // ---- mention: in a channel with a prefix, `@eco` arrives even without the `!`
   await b.enviar("PATIO", "@eco chega aí");
   const chamado = await esperar(mencoesA, (m) => m.texto === "@eco chega aí");
   assert.equal(chamado.autorId, criadoB.bot.id);
@@ -126,7 +149,7 @@ try {
     "canal com prefixo não entrega a mensagem comum, só a menção",
   );
 
-  // ---- mensagem de voz: áudio gerado, enviado e baixado de volta
+  // ---- voice message: audio generated, sent and downloaded back
   const wav = wavDeTom({ segundos: 0.3, frequencia: 440 });
   const recado = await a.enviarVoz("PATIO", wav, { nome: "recado.wav" });
   assert.equal(recado.tipo, "voz");

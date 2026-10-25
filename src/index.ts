@@ -1,5 +1,12 @@
-// SDK do bot do Vértice (`@vertice/bot-sdk`). O contrato é do servidor:
-// server/bots/README.md. Aqui só o que um bot precisa para existir.
+// Vértice bot SDK entry point (`@vertice/bot-sdk`). The contract belongs to the
+// server (server/bots/README.md); this module exports only what a bot needs in
+// order to exist.
+/**
+ * Public surface of `@vertice/bot-sdk`.
+ *
+ * Everything a bot needs lives behind this module: the {@link Bot} client, the
+ * {@link Voz} mesh client, the contract types and the audio helpers.
+ */
 export { Bot, ErroDaApi } from "./cliente.js";
 export type { ContextoDoComando, OpcoesDoBot } from "./cliente.js";
 export type { EstadoDoGateway, OpcoesGateway } from "./gateway.js";

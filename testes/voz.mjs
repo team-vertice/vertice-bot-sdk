@@ -1,6 +1,6 @@
-// Voz de verdade: dois bots do SDK na mesma sala negociando WebRTC pelo
-// servidor real. O que se prova aqui é o que importa — a track de um chega no
-// outro (`ontrack`), o que só acontece com ICE e DTLS fechados.
+// Real voice: two SDK bots in the same room negotiating WebRTC through the real
+// server. What is proven here is what matters — one bot's track reaches the
+// other (`ontrack`), which only happens with ICE and DTLS closed.
 //
 //   node testes/voz.mjs
 import assert from "node:assert/strict";
@@ -24,6 +24,12 @@ const servidor = await startVerticeServer({ port: 0, chat: { dados: pasta } });
 const baseUrl = `http://127.0.0.1:${servidor.port}`;
 const basic = `Basic ${Buffer.from("admin:senha-do-painel-123").toString("base64")}`;
 
+/**
+ * Creates a bot with text and voice access to `PATIO`.
+ *
+ * @param {string} nome Bot name.
+ * @returns {Promise<{ token: string, bot: { id: string, usuario: string } }>}
+ */
 async function criarBot(nome) {
   const resposta = await fetch(`http://127.0.0.1:${servidor.painel.porta}/api/bots`, {
     method: "POST",
@@ -43,6 +49,15 @@ async function criarBot(nome) {
   return resposta.json();
 }
 
+/**
+ * Polls `teste` until it returns something truthy.
+ *
+ * @param {() => unknown} teste Probe re-run every 50 ms.
+ * @param {number} ms Timeout in milliseconds.
+ * @param {string} descricao What is being awaited, for the error message.
+ * @returns {Promise<any>} The first truthy value found.
+ * @throws {Error} When the timeout elapses with no result.
+ */
 async function esperar(teste, ms, descricao) {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
@@ -86,7 +101,7 @@ try {
     "quem já estava na sala aparece para quem entra",
   );
 
-  // O `ontrack` do B só dispara quando a malha fechou: ICE + DTLS + áudio.
+  // B's `ontrack` only fires once the mesh is closed: ICE + DTLS + audio.
   const chegou = await esperar(
     () => recebidas[0],
     20_000,
