@@ -1,1 +1,175 @@
-# vertice-bot-sdk
+# `@vertice/bot-sdk`
+
+Escreva um bot para o Vértice: ele entra num canal de texto, responde a
+comandos e — quando você quiser — entra na sala de voz como mais um par da
+malha, publicando áudio de verdade.
+
+O que o servidor exige está em [`../server/bots/README.md`](../server/bots/README.md)
+(contrato `2026-10`). Este pacote é um cliente desse contrato, não uma segunda
+verdade: se os dois discordarem, o servidor está certo.
+
+## Instalar
+
+```bash
+npm i @vertice/bot-sdk            # texto
+npm i @vertice/bot-sdk @roamhq/wrtc   # texto + voz
+```
+
+Node **22 ou mais novo**. Para texto, o SDK não tem dependência nenhuma: usa o
+`WebSocket` e o `fetch` do próprio Node. `@roamhq/wrtc` é opcional e só é
+carregado quando alguém usa voz (no Node 24 ele vem com binário pronto —
+verificado: ABI 137, sem compilar nada).
+
+## Criar o bot
+
+1. Abra o painel administrativo (`VERTICE_ADMIN_PORT` + `VERTICE_ADMIN_SENHA`).
+2. Aba **Bots** → dê um nome, marque os canais de texto (com `escutar`/`falar`)
+   e os de voz.
+3. Copie o token `vtb_…` **na hora**: ele aparece uma única vez.
+4. Guarde no `.env` da raiz do pacote (`cp .env.example .env`) — os exemplos
+   leem de lá. Rodar `npm run eco` com o token só no arquivo funciona.
+
+Se você não quer manter um processo rodando, o painel também gera um **webhook**
+(`POST /api/bots/webhook/<segredo>?canal=CODE`, corpo = texto): serve para
+publicar em nome do bot a partir de outro sistema. É credencial separada do
+token.
+
+## Texto
+
+```ts
+import { Bot } from "@vertice/bot-sdk";
+
+const bot = new Bot({
+  token: process.env.VERTICE_BOT_TOKEN!,
+  baseUrl: "http://localhost:8080",
+  intents: ["MESSAGES"],
+});
+
+bot.on("message.created", (m) => {
+  if (m.autorBot) return; // sem isso o bot conversa consigo mesmo
+  console.log(`${m.autor}: ${m.texto}`);
+});
+
+bot.command("ping", { descricao: "responde pong" }, async ({ responder }) => {
+  await responder("pong");
+});
+
+await bot.start();
+```
+
+- `bot.on(evento, fn)` — `ready`, `message.created`, `message.deleted`,
+  `mention`, `voice.joined`, `voice.left`, `voice.signal`,
+  `voice.peer.joined`, `voice.peer.left`, `error`.
+- `bot.command(nome, fn)` / `bot.command(nome, { descricao, canais }, fn)` — o
+  prefixo (`!`) é do canal, não do comando. O bot **não** executa os próprios
+  comandos.
+- Os comandos registrados são anunciados no `identify`: o cliente completa
+  `!to` → `!tocar` no compositor, com a descrição ao lado. Registrar depois de
+  `start()` também aparece — sem reconectar (`bot.comandos` é a lista viva).
+- `await bot.enviar("MURAL", "oi")` — devolve o item criado (id, horário).
+- `await bot.enviarVoz("MURAL", wav)` — manda áudio como **mensagem de voz**;
+  `enviarArquivo(canal, bytes, { nome, mime })` faz o mesmo como anexo comum.
+- `await bot.historico("MURAL", antesDe?)` e `bot.apagar("MURAL", id)`.
+- `bot.agir(tipo, dados)` — ação crua no gateway (a voz usa por baixo).
+
+O SDK cuida do que ninguém quer escrever duas vezes: troca o token por sessão,
+renova antes de vencer, manda batimento, retoma com `resume` e reconecta com
+espera crescente. Token girado, bot desativado ou outra conexão assumindo o
+mesmo bot **não** reconectam: `bot.estado` vira `recusado` e o erro fica em
+`bot.ultimoErro`.
+
+## Mensagem de voz (áudio no chat)
+
+```ts
+import { Bot, wavDeTom } from "@vertice/bot-sdk";
+
+const wav = wavDeTom({ segundos: 1, frequencia: 440 }); // Uint8Array PCM 16 bits
+const mensagem = await bot.enviarVoz("MURAL", wav, { nome: "recado.wav" });
+mensagem.tipo;            // "voz"
+mensagem.arquivo?.url;    // /chat/arquivos/<id>?exp=…&sig=… (pronta para <audio>)
+```
+
+O corpo vai cru, com o tipo no cabeçalho — não há multipart. Para um arquivo
+que não seja voz, use `enviarArquivo` (sem `X-Vertice-Tipo`). O limite é o do
+chat (`VERTICE_CHAT_MAX_MB`) e a rajada de 30 mensagens por minuto vale igual.
+
+## Ser chamado com `@`
+
+```ts
+bot.on("mention", async (m) => {
+  if (m.autorBot) return;
+  await bot.enviar(m.sala!, `oi, ${m.autor}!`);
+});
+```
+
+`mention` chega quando alguém escreve `@login` ou `@nome de exibição` (sem
+caixa nem acento) e o bot tem o canal com `escutar`. Ele **atravessa o prefixo**
+do canal — é o que deixa chamar o bot numa sala de comandos (`!`) sem que ele
+leia a conversa toda. Em canal sem prefixo, `mention` vem junto com
+`message.created` (mesmo `id`): trate como aviso, não como segunda mensagem.
+
+## Voz
+
+```ts
+import { Bot, Voz, criarTransporteWrtc, tocarTom } from "@vertice/bot-sdk";
+
+const bot = new Bot({ token, intents: ["MESSAGES"] });
+await bot.start();
+
+const transporte = await criarTransporteWrtc();
+// A track sai da fonte que você alimenta; sem `track` a `Voz` cria outra fonte
+// e o bot publica silêncio.
+const fonte = transporte.criarFonteDeAudio();
+const voz = new Voz(bot, { transporte, track: fonte.createTrack() });
+const parar = tocarTom({ fonte, frequencia: 440 });
+
+await voz.entrar("PATIO");   // resolve no `voice.joined`
+voz.sair();
+parar();
+```
+
+O bot entra **só quando pede** — `start()` nunca entra na voz. O layout dos
+transceivers é o mesmo dos clientes (`audio[0]` = microfone, `audio[1]` = som da
+transmissão, `video[0]` = tela) e a oferta cruzada é resolvida pelo id, como nos
+dois lados. `aoReceberTrack` recebe o áudio dos outros pares, se você quiser
+monitorar ou gravar.
+
+`@roamhq/wrtc` exige blocos de **480 amostras** em 48 kHz (10 ms) no
+`RTCAudioSource` — é o que `tocarTom` faz; lendo arquivo, respeite o mesmo
+tamanho.
+
+## Exemplos
+
+```bash
+npm run build
+cp .env.example .env        # e edite o VERTICE_BOT_TOKEN
+npm run eco                 # repete e responde !ping
+npm run radio               # !entrar toca um tom na voz
+npm run recado              # !recado manda áudio no chat
+```
+
+Os exemplos carregam o `.env` da raiz do pacote na partida (com o leitor nativo
+do Node — nada de `dotenv`). Variável do ambiente ganha do arquivo, então
+`VERTICE_BOT_TOKEN=vtb_… npm run eco` também funciona — e é o que vale se você
+rodar `node dist/exemplos/eco.js` de outro diretório.
+
+## Testes
+
+Os testes de fumaça sobem o servidor de verdade (precisa do repositório do
+Vértice ao lado):
+
+```bash
+node testes/fumaca.mjs        # dois bots: comando, histórico, apagar, eventos
+node testes/voz.mjs           # dois bots na voz: ICE + DTLS fechados, track recebida
+node testes/voz-cliente.mjs   # bot ↔ cliente do navegador: SDP nos dois nomes e áudio
+# (o fumaca.mjs também manda um recado de voz e baixa o áudio de volta)
+```
+
+## Limites (do servidor, não do SDK)
+
+- 30 mensagens por minuto por bot; 1 sessão por minuto (o SDK só pede outra
+  quando a atual está para vencer).
+- O bot só vê os canais marcados no painel e, com prefixo, só o que começa por
+  ele.
+- Bot não é conta: não aparece na gestão de membros, não recebe cargo e não
+  apaga mensagem de outra pessoa.
