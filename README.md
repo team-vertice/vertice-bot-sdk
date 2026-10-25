@@ -4,15 +4,15 @@ Escreva um bot para o Vértice: ele entra num canal de texto, responde a
 comandos e — quando você quiser — entra na sala de voz como mais um par da
 malha, publicando áudio de verdade.
 
-O que o servidor exige está em [`../server/bots/README.md`](../server/bots/README.md)
-(contrato `2026-10`). Este pacote é um cliente desse contrato, não uma segunda
+O contrato do servidor (versão `2026-10`) vive em `server/bots/README.md`, no
+repositório do Vértice. Este pacote é um cliente desse contrato, não uma segunda
 verdade: se os dois discordarem, o servidor está certo.
 
 ## Instalar
 
 ```bash
-npm i @vertice/bot-sdk            # texto
-npm i @vertice/bot-sdk @roamhq/wrtc   # texto + voz
+npm i @openvertice/bot-sdk                  # texto
+npm i @openvertice/bot-sdk @roamhq/wrtc     # texto + voz
 ```
 
 Node **22 ou mais novo**. Para texto, o SDK não tem dependência nenhuma: usa o
@@ -37,7 +37,7 @@ token.
 ## Texto
 
 ```ts
-import { Bot } from "@vertice/bot-sdk";
+import { Bot } from "@openvertice/bot-sdk";
 
 const bot = new Bot({
   token: process.env.VERTICE_BOT_TOKEN!,
@@ -81,7 +81,7 @@ mesmo bot **não** reconectam: `bot.estado` vira `recusado` e o erro fica em
 ## Mensagem de voz (áudio no chat)
 
 ```ts
-import { Bot, wavDeTom } from "@vertice/bot-sdk";
+import { Bot, wavDeTom } from "@openvertice/bot-sdk";
 
 const wav = wavDeTom({ segundos: 1, frequencia: 440 }); // Uint8Array PCM 16 bits
 const mensagem = await bot.enviarVoz("MURAL", wav, { nome: "recado.wav" });
@@ -111,7 +111,7 @@ leia a conversa toda. Em canal sem prefixo, `mention` vem junto com
 ## Voz
 
 ```ts
-import { Bot, Voz, criarTransporteWrtc, tocarTom } from "@vertice/bot-sdk";
+import { Bot, Voz, criarTransporteWrtc, tocarTom } from "@openvertice/bot-sdk";
 
 const bot = new Bot({ token, intents: ["MESSAGES"] });
 await bot.start();
@@ -173,3 +173,18 @@ node testes/voz-cliente.mjs   # bot ↔ cliente do navegador: SDP nos dois nomes
   ele.
 - Bot não é conta: não aparece na gestão de membros, não recebe cargo e não
   apaga mensagem de outra pessoa.
+
+## Publicar no npm
+
+O pacote vai para o escopo `@openvertice` como **público** (`publishConfig.access`):
+
+```bash
+npm login                 # conta com acesso à org @openvertice
+npm run build             # o `prepack` também compila durante o publish
+npm pack --dry-run        # confere exatamente o que entra no tarball
+npm publish               # @openvertice/bot-sdk@<versão>
+```
+
+O tarball leva `dist/src` (JS + `.d.ts`), `src` (para os source maps) e este
+README. Testes, exemplos, `.env` e `node_modules` ficam de fora. Para publicar
+uma versão nova: `npm version patch|minor|major` e `npm publish`.

@@ -1,8 +1,8 @@
-// Vértice bot SDK entry point (`@vertice/bot-sdk`). The contract belongs to the
-// server (server/bots/README.md); this module exports only what a bot needs in
-// order to exist.
+// Vértice bot SDK entry point (`@openvertice/bot-sdk`). The contract belongs to
+// the server (server/bots/README.md); this module exports only what a bot needs
+// in order to exist.
 /**
- * Public surface of `@vertice/bot-sdk`.
+ * Public surface of `@openvertice/bot-sdk`.
  *
  * Everything a bot needs lives behind this module: the {@link Bot} client, the
  * {@link Voz} mesh client, the contract types and the audio helpers.
