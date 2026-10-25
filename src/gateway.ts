@@ -9,6 +9,8 @@ import type { ComandoAnunciado, Eventos, Sessao } from "./tipos.js";
 const ABERTO = 1;
 /** How long without any server frame before the connection is assumed dead. */
 const SEM_SINAL_MS = 90_000;
+/** Deadline for a new socket to answer `hello`/`ready` before the attempt is abandoned. */
+const SEM_RESPOSTA_MS = 15_000;
 
 /** Codes where retrying is pointless: the server refused the bot. */
 const DEFINITIVOS = new Set([4001, 4003, 4005]);
@@ -79,7 +81,14 @@ export class Gateway {
   #seq = 0;
   #batida: ReturnType<typeof setInterval> | null = null;
   #vigia: ReturnType<typeof setTimeout> | null = null;
+  /** Deadline of the attempt in progress (waiting for `hello`/`ready`). */
+  #prazo: ReturnType<typeof setTimeout> | null = null;
+  /** Backoff timer between attempts. */
   #recuo: ReturnType<typeof setTimeout> | null = null;
+  /** Wakes the backoff early, so `fechar()` can settle a sleeping `conectar()`. */
+  #acordar: (() => void) | null = null;
+  /** Connection cycle in progress; one at a time, no matter who asks. */
+  #corrida: Promise<void> | null = null;
   #tentativa = 0;
   #encerrado = false;
   #estado: EstadoDoGateway = "conectando";
@@ -100,44 +109,142 @@ export class Gateway {
   /**
    * Opens the socket and resolves once the bot is identified (`ready`).
    *
+   * Transient failures — network drops, an unreachable server, a session that
+   * could not be renewed, a gateway that never answers — are retried with
+   * exponential backoff until the bot is ready. Only a definitive refusal (or
+   * {@link fechar}) stops the loop.
+   *
    * @returns A promise that settles when the gateway is truly ready.
-   * @throws {Error} When the server refuses the bot or the socket cannot open.
+   * @throws {Error} When the server refuses the bot or the gateway was closed.
    */
   conectar(): Promise<void> {
     this.#encerrado = false;
-    return this.#abrir();
+    // Already identified: nothing to open, and a healthy socket is not replaced.
+    if (this.#estado === "pronto") return Promise.resolve();
+    if (this.#corrida) return this.#corrida;
+    // A manual start begins with the short backoff again.
+    this.#tentativa = 0;
+    return this.#iniciarCiclo();
+  }
+
+  /**
+   * Starts a connection cycle, or joins the one already running.
+   *
+   * @returns The cycle promise; it settles on `ready`, on a definitive refusal
+   * or when {@link fechar} is called.
+   */
+  #iniciarCiclo(): Promise<void> {
+    if (this.#corrida) return this.#corrida;
+    const corrida = this.#manterConectado().finally(() => {
+      if (this.#corrida === corrida) this.#corrida = null;
+    });
+    this.#corrida = corrida;
+    return corrida;
+  }
+
+  /**
+   * Attempts the connection and retries until `ready` or a definitive refusal.
+   *
+   * Every failure comes back through here — including the ones that happen
+   * before a socket exists, such as a session that could not be renewed. It is
+   * a loop on purpose: a single retry used to end the reconnection, leaving the
+   * bot offline for good.
+   */
+  async #manterConectado(): Promise<void> {
+    for (;;) {
+      // `fechar()` may have run while we were sleeping in the backoff.
+      if (this.#encerrado) throw new Error("gateway encerrado");
+      try {
+        await this.#abrir();
+        return;
+      } catch (erro) {
+        if (this.#encerrado) throw erro;
+        await this.#esperarRecuo(erro);
+      }
+    }
+  }
+
+  /**
+   * Waits out the backoff before the next attempt.
+   *
+   * The wait is interruptible: {@link fechar} wakes it, so a `conectar()` call
+   * sleeping here settles instead of hanging until the timer fires.
+   *
+   * @param erro Failure that triggered the wait; it goes into the state detail.
+   */
+  async #esperarRecuo(erro: unknown): Promise<void> {
+    this.#tentativa += 1;
+    const espera = Math.min(30_000, 500 * 2 ** Math.min(this.#tentativa, 6));
+    this.#mudar(
+      "reconectando",
+      `${mensagemDe(erro)}: volta em ${espera} ms (tentativa ${this.#tentativa})`,
+    );
+    await new Promise<void>((resolver) => {
+      this.#acordar = () => {
+        this.#acordar = null;
+        if (this.#recuo) clearTimeout(this.#recuo);
+        this.#recuo = null;
+        resolver();
+      };
+      this.#recuo = setTimeout(() => this.#acordar?.(), espera);
+      this.#recuo.unref?.();
+    });
   }
 
   /**
    * Opens one socket attempt.
    *
-   * Resolves on the first dispatched event — in practice `ready` — and rejects
-   * if the socket fails before that.
+   * Resolves on `ready` and rejects on any failure before it (socket error,
+   * close, no answer within {@link SEM_RESPOSTA_MS}, session error), which is
+   * what lets {@link #manterConectado} decide when to try again.
    */
   async #abrir(): Promise<void> {
     this.#mudar("conectando");
     const sessao = await this.opcoes.sessao();
+    // `fechar()` may have run while the session was being fetched: do not open
+    // a socket that nobody is waiting for.
+    if (this.#encerrado) throw new Error("gateway encerrado");
     this.#sessao = sessao;
     return new Promise<void>((resolver, rejeitar) => {
       let concluido = false;
-      const falhar = (erro: Error) => {
+      const concluir = (erro?: Error) => {
         if (concluido) return;
         concluido = true;
-        rejeitar(erro);
+        if (this.#prazo) clearTimeout(this.#prazo);
+        this.#prazo = null;
+        if (erro) rejeitar(erro);
+        else resolver();
       };
+
       let ws: WebSocket;
       try {
         ws = new WebSocket(this.opcoes.url);
       } catch (erro) {
-        falhar(erro instanceof Error ? erro : new Error(String(erro)));
+        concluir(erro instanceof Error ? erro : new Error(String(erro)));
         return;
       }
       this.#ws = ws;
 
-      ws.addEventListener("error", () =>
-        falhar(new Error("não consegui abrir o gateway")),
-      );
+      // A socket that opens but never answers would hang this attempt (and the
+      // retry loop) forever; the deadline settles it as a failure.
+      this.#prazo = setTimeout(() => {
+        this.#prazo = null;
+        if (this.#ws !== ws) return;
+        try {
+          ws.close(4000, "sem resposta");
+        } catch {
+          /* it had already dropped */
+        }
+        concluir(new Error("o gateway não respondeu ao `identify`"));
+      }, SEM_RESPOSTA_MS);
+      this.#prazo.unref?.();
+
+      ws.addEventListener("error", () => {
+        if (this.#ws !== ws) return;
+        concluir(new Error("não consegui abrir o gateway"));
+      });
       ws.addEventListener("message", (evento) => {
+        if (this.#ws !== ws) return;
         const envelope = this.#ler(evento);
         if (!envelope) return;
         this.#armarVigia();
@@ -146,15 +253,27 @@ export class Gateway {
           this.#identificar(ws, sessao);
           return;
         }
-        this.#receber(envelope, () => {
-          if (concluido) return;
-          concluido = true;
-          resolver();
-        });
+        this.#receber(envelope, () => concluir());
       });
       ws.addEventListener("close", (evento) => {
-        this.#aoFechar(evento.code, evento.reason);
-        if (this.#encerrado) falhar(new Error("gateway encerrado"));
+        // A close from a socket that is no longer the current one is residue
+        // from a previous attempt: it must not touch the live connection.
+        if (this.#ws !== ws) return;
+        const estavaPronto = this.#estado === "pronto";
+        const definitivo = this.#aoFechar(evento.code, evento.reason);
+        concluir(
+          new Error(
+            this.#estado === "encerrado"
+              ? "gateway encerrado"
+              : `gateway ${definitivo ? "recusado" : "caiu"} (${evento.code})`,
+          ),
+        );
+        // After `ready` there is no attempt left to fail — the loop already
+        // returned — so a drop has to start a new cycle.
+        if (!definitivo && estavaPronto) {
+          this.#corrida = null;
+          void this.#iniciarCiclo().catch(() => {});
+        }
       });
     });
   }
@@ -245,12 +364,15 @@ export class Gateway {
   fechar(codigo = 1000, motivo = "pedido do bot"): void {
     this.#encerrado = true;
     this.#limpar();
+    // Nothing else to wait for: wake a `conectar()` that is sleeping in backoff.
+    this.#acordar?.();
     try {
       this.#ws?.close(codigo, motivo);
     } catch {
       /* it was already closing */
     }
-    this.#ws = null;
+    // `#ws` is cleared by the close handler: it has to settle the attempt in
+    // progress, otherwise a `conectar()` waiting on it would never return.
     this.#mudar("encerrado");
   }
 
@@ -301,54 +423,57 @@ export class Gateway {
   }
 
   /**
-   * Decides what to do when the socket closes: come back or stop for good.
+   * Applies the close policy: stop for good or let the caller reconnect.
    *
    * @param codigo WebSocket close code.
    * @param motivo Close reason, used in the log and in the state detail.
+   * @returns `true` when the bot must stop; `false` when a retry makes sense.
    */
-  #aoFechar(codigo: number, motivo: string): void {
+  #aoFechar(codigo: number, motivo: string): boolean {
     this.#limpar();
     this.#ws = null;
-    if (this.#encerrado) return;
+    if (this.#encerrado) return true;
     if (DEFINITIVOS.has(codigo)) {
       this.#mudar("recusado", `${codigo}: ${motivo}`);
       this.#encerrado = true;
-      return;
+      return true;
     }
     if (codigo === OUTRA_CONEXAO) {
       this.#mudar("recusado", "outra conexão assumiu este bot");
       this.#encerrado = true;
-      return;
+      return true;
     }
     if (codigo === SESSAO_ENCERRADA) {
       this.#mudar("recusado", "a sessão foi encerrada (token girado ou bot desativado)");
       this.#encerrado = true;
-      return;
+      return true;
     }
     // 4002 (expired session) and network drops: renew the session and come back.
-    this.#tentativa += 1;
-    const espera = Math.min(30_000, 500 * 2 ** Math.min(this.#tentativa, 6));
-    this.#mudar(
-      "reconectando",
-      `${codigo || "sem código"}: volta em ${espera} ms (tentativa ${this.#tentativa})`,
-    );
-    this.#recuo = setTimeout(() => {
-      if (this.#encerrado) return;
-      // On an expired session, the client's `sessao()` already asks for another one.
-      this.#abrir().catch((erro: Error) =>
-        this.#mudar("reconectando", `falhou: ${erro.message}`),
-      );
-    }, espera);
-    this.#recuo.unref?.();
+    return false;
   }
 
-  /** Clears every timer, so a closed gateway leaves no handles behind. */
+  /**
+   * Clears the timers of a live connection (heartbeat, silence watch, attempt
+   * deadline), so a closed gateway leaves no handles behind.
+   *
+   * The backoff timer is not touched here: it belongs to {@link #esperarRecuo},
+   * which is woken by {@link fechar}.
+   */
   #limpar(): void {
     if (this.#batida) clearInterval(this.#batida);
     if (this.#vigia) clearTimeout(this.#vigia);
-    if (this.#recuo) clearTimeout(this.#recuo);
+    if (this.#prazo) clearTimeout(this.#prazo);
     this.#batida = null;
     this.#vigia = null;
-    this.#recuo = null;
+    this.#prazo = null;
   }
 }
+
+/**
+ * Turns any thrown value into a printable message.
+ *
+ * @param erro Value thrown or rejected.
+ * @returns `erro.message` for `Error`s, `String(erro)` otherwise.
+ */
+const mensagemDe = (erro: unknown): string =>
+  erro instanceof Error ? erro.message : String(erro);
