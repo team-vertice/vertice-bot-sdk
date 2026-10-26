@@ -19,6 +19,12 @@ export interface TransporteDeVoz {
   criarConexao(opcoes: { iceServers: ServidorIce[] }): ConexaoDeVoz;
   /** Creates the PCM source that feeds the published track. */
   criarFonteDeAudio(): FonteDeAudio;
+  /**
+   * Creates the frame source for the published video track. Optional: a
+   * transport that only does audio keeps working, and {@link Voz.transmitir}
+   * with an explicit track needs nothing from it.
+   */
+  criarFonteDeVideo?(): FonteDeVideo;
   /** Closes every connection this transport opened. */
   fechar(): void;
 }
@@ -29,6 +35,8 @@ export interface ConexaoDeVoz {
   signalingState: string;
   /** Local session description, once one has been set. */
   localDescription: { type: string; sdp?: string } | null;
+  /** Remote session description, once one has been applied. */
+  remoteDescription: { type: string; sdp?: string } | null;
   /** Adds an `audio` or `video` m-line and returns the transceiver. */
   addTransceiver(tipo: "audio" | "video", opcoes?: { direction?: string }): unknown;
   /** Current transceivers, in SDP order. */
@@ -60,6 +68,21 @@ export interface FonteDeAudio {
   createTrack(): unknown;
 }
 
+/** Video source: where the frames of the published video track come from. */
+export interface FonteDeVideo {
+  /** Creates the track fed by this source. */
+  createTrack(): unknown;
+  /** Pushes one I420 frame (the same shape as wrtc's `RTCVideoSource.onFrame`). */
+  onFrame?(quadro: {
+    /** Frame width in pixels. */
+    width: number;
+    /** Frame height in pixels. */
+    height: number;
+    /** I420 planes: `width * height * 1.5` bytes. */
+    data: Uint8ClampedArray;
+  }): void;
+}
+
 /** What {@link Voz} needs to run. */
 export interface OpcoesDeVoz {
   /** Runtime that creates peer connections and audio sources. */
@@ -69,6 +92,11 @@ export interface OpcoesDeVoz {
    * `transporte.criarFonteDeAudio()` — and you feed that source (see audio.ts).
    */
   track?: unknown;
+  /**
+   * Video track the bot publishes from the first offer (screen or generated
+   * frames). Without it the video m-line stays open and silent.
+   */
+  trackDeVideo?: unknown;
   /** What to do with the audio that arrives from the other peers. */
   aoReceberTrack?: (peerId: string, track: unknown) => void;
   /** Diagnostic sink. */
@@ -95,8 +123,9 @@ const ESPERA_DA_ENTRADA_MS = 15_000;
  *
  * The bot is one more peer in the mesh: it offers to peers that are already in
  * the room, answers offers, exchanges ICE candidates and publishes one audio
- * track. Create it once, before `bot.start()`, so the listeners are in place
- * when `voice.joined` arrives.
+ * track — plus video on the same `video[0]` m-line the clients use for the
+ * screen, when {@link transmitir} is called. Create it once, before
+ * `bot.start()`, so the listeners are in place when `voice.joined` arrives.
  *
  * @example
  * ```ts
@@ -110,11 +139,17 @@ export class Voz {
   readonly #bot: Bot;
   readonly #opcoes: OpcoesDeVoz;
   readonly #conexoes = new Map<string, ConexaoDeVoz>();
+  /** ICE candidates that arrived before the remote description (per peer). */
+  readonly #candidatos = new Map<string, unknown[]>();
   readonly #log: (mensagem: string) => void;
   #eu: string | null = null;
   #canal: string | null = null;
   #track: unknown = null;
   #fonte: FonteDeAudio | null = null;
+  #video: unknown = null;
+  #fonteDeVideo: FonteDeVideo | null = null;
+  /** `true` depois de um `transmitir(null)`: a m-line vira `recvonly`. */
+  #parado = false;
   #pendente: {
     resolver: (entrada: EntradaNaVoz) => void;
     rejeitar: (erro: Error) => void;
@@ -135,12 +170,16 @@ export class Voz {
     this.#opcoes = opcoes;
     this.#log = opcoes.log ?? (() => {});
     this.#track = opcoes.track ?? null;
+    this.#video = opcoes.trackDeVideo ?? null;
 
     bot.on("voice.joined", (entrada) => {
       this.#eu = entrada.eu;
       this.#canal = entrada.code;
       this.#log(`voz: em ${entrada.code} com ${entrada.peers.length} par(es)`);
       this.#concluirEntrada(entrada);
+      // O servidor zera a presença ao entrar: se o vídeo já estava publicado,
+      // anuncia de novo — sem isso o cliente recebe a track e não abre o painel.
+      if (this.#video) this.#anunciarTransmissao(true);
       for (const peer of entrada.peers) void this.#oferecer(peer.id);
     });
     bot.on("voice.left", ({ code, motivo }) => {
@@ -155,6 +194,7 @@ export class Voz {
     bot.on("voice.peer.left", ({ id }) => {
       this.#conexoes.get(id)?.close();
       this.#conexoes.delete(id);
+      this.#candidatos.delete(id);
     });
     bot.on("voice.signal", ({ de, signal }) => {
       void this.#aoSinal(de, signal);
@@ -187,6 +227,27 @@ export class Voz {
       this.#track = this.#fonte.createTrack();
     }
     return this.#track;
+  }
+
+  /** The published video track (`null` = not transmitting). */
+  get video(): unknown {
+    return this.#video;
+  }
+
+  /**
+   * The frame source of the published video track, created on first use.
+   *
+   * @throws {Error} When the transport has no video support.
+   */
+  get fonteDeVideo(): FonteDeVideo {
+    if (this.#fonteDeVideo) return this.#fonteDeVideo;
+    const fonte = this.#opcoes.transporte.criarFonteDeVideo?.();
+    if (!fonte)
+      throw new Error(
+        "Este transporte não faz vídeo: use `criarTransporteWrtc()` ou passe `trackDeVideo`.",
+      );
+    this.#fonteDeVideo = fonte;
+    return fonte;
   }
 
   /**
@@ -224,6 +285,105 @@ export class Voz {
   /** Leaves the voice room, if the bot is in one. */
   sair(): void {
     if (this.#canal) this.#bot.agir("voz.sair");
+  }
+
+  /**
+   * Publishes video, or stops publishing it with `null`.
+   *
+   * The video m-line already exists in the mesh: this swaps the track on it and
+   * renegotiates with every peer. The presence announcement goes with it — the
+   * client only opens the video panel when the presença says so (a track alone
+   * is not enough), which is why the server needs `voz.presenca`.
+   *
+   * @param track Video track to publish, or `null` to stop.
+   */
+  async transmitir(track: unknown | null): Promise<void> {
+    this.#video = track ?? null;
+    this.#parado = !this.#video;
+    if (this.#canal) this.#anunciarTransmissao(Boolean(this.#video));
+    for (const [peerId, conexao] of this.#conexoes)
+      await this.#aplicarVideo(peerId, conexao);
+  }
+
+  /** Tells the server the bot is (or is not) transmitting, so clients show it. */
+  #anunciarTransmissao(transmitindo: boolean): void {
+    try {
+      this.#bot.agir("voz.presenca", { transmitindo });
+    } catch (erro) {
+      this.#log(`voz: presença de transmissão falhou: ${mensagemDe(erro)}`);
+    }
+  }
+
+  /**
+   * Swaps the video track of one connection and renegotiates when it changed.
+   *
+   * @param peerId Peer the connection belongs to.
+   * @param conexao The peer connection.
+   */
+  async #aplicarVideo(peerId: string, conexao: ConexaoDeVoz): Promise<void> {
+    try {
+      if (!(await this.#trocarVideo(conexao))) return;
+      await this.#renegociar(peerId, conexao);
+    } catch (erro) {
+      this.#log(`voz: vídeo para ${peerId} falhou: ${mensagemDe(erro)}`);
+    }
+  }
+
+  /**
+   * Puts the current video track on the video transceiver (index 2 by layout).
+   *
+   * @param conexao The peer connection.
+   * @returns `true` when the track changed (so the SDP needs a new round).
+   */
+  async #trocarVideo(conexao: ConexaoDeVoz): Promise<boolean> {
+    const transceiver = conexao.getTransceivers()[2];
+    if (!transceiver) return false;
+    // Só mexe na direção quando há vídeo para enviar ou quando o bot parou de
+    // propósito: `recvonly` cala a m-line (o wrtc mantém o msid depois de um
+    // `replaceTrack(null)` e seguiria mandando o último quadro), e quem nunca
+    // transmitiu continua `sendrecv` — precisa continuar recebendo a tela dos
+    // outros.
+    const desejada = this.#video ? "sendrecv" : this.#parado ? "recvonly" : null;
+    const mesma = mesmaTrack(transceiver.sender.track, this.#video);
+    const mesmaDirecao = desejada === null || transceiver.direction === desejada;
+    if (mesma && mesmaDirecao) return false;
+    if (!mesma) await transceiver.sender.replaceTrack(this.#video);
+    if (!mesmaDirecao) transceiver.direction = desejada;
+    return true;
+  }
+
+  /**
+   * Applies the ICE candidates that arrived before the remote description.
+   *
+   * @param peerId Peer the candidates came from.
+   * @param conexao The peer connection, already carrying a remote description.
+   */
+  async #despejarCandidatos(peerId: string, conexao: ConexaoDeVoz): Promise<void> {
+    const fila = this.#candidatos.get(peerId);
+    if (!fila?.length) return;
+    this.#candidatos.delete(peerId);
+    for (const candidato of fila) {
+      try {
+        await conexao.addIceCandidate(candidato);
+      } catch (erro) {
+        this.#log(`voz: candidato de ${peerId} recusado: ${mensagemDe(erro)}`);
+      }
+    }
+  }
+
+  /**
+   * Re-offers to one peer. Outside `stable` a negotiation is already running:
+   * the answer hooks call this again, so the change is not lost — and never
+   * stomps the offer in flight.
+   *
+   * @param peerId Peer to offer to.
+   * @param conexao The peer connection.
+   */
+  async #renegociar(peerId: string, conexao: ConexaoDeVoz): Promise<void> {
+    if (conexao.signalingState !== "stable") return;
+    const oferta = await conexao.createOffer();
+    await conexao.setLocalDescription(oferta);
+    this.#enviarSdp(peerId, "offer", oferta.sdp);
   }
 
   /**
@@ -292,6 +452,8 @@ export class Voz {
       const primeiro = conexao.getTransceivers()[0];
       if (primeiro && !primeiro.sender.track)
         await primeiro.sender.replaceTrack(this.track);
+      // A primeira oferta já leva o vídeo: o par não precisa de renegociação.
+      await this.#trocarVideo(conexao);
       const oferta = await conexao.createOffer();
       await conexao.setLocalDescription(oferta);
       this.#enviarSdp(peerId, "offer", oferta.sdp);
@@ -314,10 +476,22 @@ export class Voz {
         if (!sdp) return this.#log(`voz: resposta de ${peerId} veio sem SDP`);
         const conexao = this.#conexao(peerId, { ofertante: false });
         await conexao.setRemoteDescription({ type: "answer", sdp });
+        await this.#despejarCandidatos(peerId, conexao);
+        // A negociação acabou: se o vídeo mudou no meio dela, negocia agora.
+        await this.#aplicarVideo(peerId, conexao);
         return;
       }
       if (sinal.type === "candidate" && sinal.candidate) {
         const conexao = this.#conexao(peerId, { ofertante: false });
+        // Sem descrição remota o wrtc recusa o candidato: guardar e despejar
+        // depois de aplicar a oferta/resposta é o que fecha a malha (o browser
+        // do cliente já faz isso sozinho; o wrtc, não).
+        if (!conexao.remoteDescription) {
+          const fila = this.#candidatos.get(peerId) ?? [];
+          fila.push(sinal.candidate);
+          this.#candidatos.set(peerId, fila);
+          return;
+        }
         await conexao.addIceCandidate(sinal.candidate);
       }
     } catch (erro) {
@@ -346,12 +520,14 @@ export class Voz {
       await conexao.setLocalDescription({ type: "rollback" });
     }
     await conexao.setRemoteDescription({ type: "offer", sdp });
+    await this.#despejarCandidatos(peerId, conexao);
     // The SDP carries the three m-lines; forcing `sendrecv` is what lets the bot
     // speak even when the offer arrived as `recvonly`.
     for (const transceiver of conexao.getTransceivers()) transceiver.direction = "sendrecv";
     const primeiro = conexao.getTransceivers()[0];
     if (primeiro && !primeiro.sender.track)
       await primeiro.sender.replaceTrack(this.track);
+    await this.#trocarVideo(conexao);
     const resposta = await conexao.createAnswer();
     await conexao.setLocalDescription(resposta);
     this.#enviarSdp(peerId, "answer", resposta.sdp);
@@ -386,6 +562,7 @@ export class Voz {
   #fecharTodas(): void {
     for (const conexao of this.#conexoes.values()) conexao.close();
     this.#conexoes.clear();
+    this.#candidatos.clear();
   }
 }
 
@@ -410,3 +587,17 @@ const sdpDe = (sinal: SinalDeVoz): string => {
  */
 const mensagemDe = (erro: unknown): string =>
   erro instanceof Error ? erro.message : String(erro);
+
+/**
+ * Are these the same track? `null`/`undefined` only match each other; two tracks
+ * match by reference or by id (a transport may hand back a fresh wrapper).
+ *
+ * @param atual Track currently on the sender.
+ * @param desejada Track the bot wants to publish.
+ */
+const mesmaTrack = (atual: unknown, desejada: unknown): boolean => {
+  const a = atual as { id?: string } | null | undefined;
+  const b = desejada as { id?: string } | null | undefined;
+  if (!a || !b) return !a && !b;
+  return a === b || (Boolean(a.id) && a.id === b.id);
+};
