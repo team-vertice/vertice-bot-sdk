@@ -51,11 +51,16 @@ bot.on("message.created", (mensagem) => {
   console.log(`${mensagem.autor}: ${mensagem.texto ?? "(sem texto)"}`);
 });
 
-/** `!entrar` joins the configured voice channel and starts publishing the tone. */
-bot.command("entrar", { descricao: "entra na sala de voz e toca um tom" }, async ({ responder }) => {
+/**
+ * `!entrar` joins the voice room and starts publishing the tone. `!entrar SALA`
+ * picks a room; without an argument it joins the room the caller is already in
+ * (`autorVoz` comes in the message event), falling back to `VERTICE_CANAL`.
+ */
+bot.command("entrar", { descricao: "entra na sala de voz e toca um tom" }, async ({ mensagem, args, responder }) => {
   if (voz.canal) return void (await responder(`já estou em ${voz.canal}`));
+  const destino = args[0]?.toUpperCase() ?? mensagem.autorVoz?.code ?? CANAL;
   try {
-    const entrada = await voz.entrar(CANAL);
+    const entrada = await voz.entrar(destino);
     await responder(
       `no ar em ${entrada.nome} com ${entrada.peers.length} par(es)`,
     );
