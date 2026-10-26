@@ -1,6 +1,6 @@
 {
   "name": "@openvertice/bot-sdk",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "description": "SDK para escrever bots do Vértice: gateway, mensagens e voz (WebRTC), sem dependência de runtime",
   "type": "module",
   "main": "./dist/src/index.js",

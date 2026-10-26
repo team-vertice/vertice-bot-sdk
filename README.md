@@ -110,6 +110,23 @@ do canal — é o que deixa chamar o bot numa sala de comandos (`!`) sem que ele
 leia a conversa toda. Em canal sem prefixo, `mention` vem junto com
 `message.created` (mesmo `id`): trate como aviso, não como segunda mensagem.
 
+## Onde o autor está na voz (`autorVoz`)
+
+`message.created` e `mention` trazem **`autorVoz`**: a sala de voz em que quem
+escreveu está naquele instante (`null` = fora da voz). É um retrato do evento — o
+histórico não tem esse campo.
+
+```ts
+bot.command("tocar", async ({ mensagem, responder }) => {
+  const sala = mensagem.autorVoz?.code ?? "PATIO"; // já sei onde a pessoa está
+  await voz.entrar(sala);
+  await responder(`no ar em ${sala}`);
+});
+```
+
+Com isso o clássico `!tocar` escrito de dentro de uma chamada não precisa de
+pergunta nem de código de sala: o bot entra direto na sala de quem pediu.
+
 ## Voz
 
 ```ts
@@ -140,6 +157,13 @@ monitorar ou gravar.
 `RTCAudioSource` — é o que `tocarTom` faz; lendo arquivo, respeite o mesmo
 tamanho.
 
+**Sala privada não é problema seu.** O bot não é limitado pelas regras das salas
+(`@all: negar`, exceção de conta, grupo herdado, senha): quem manda no que ele
+alcança é o **token** — a lista de canais do painel. E ela vale na hora: se
+`canaisVoz` mudar com o bot tocando, chega `voice.left` com `motivo: "acesso"`;
+se um canal de texto sair da lista, param de chegar eventos dele. Com
+`motivo: "pedido"` é a saída que você pediu em `voz.sair()`.
+
 ## Exemplos
 
 ```bash
@@ -168,11 +192,22 @@ Os testes de fumaça sobem o servidor de verdade (precisa do repositório do
 Vértice ao lado):
 
 ```bash
-node testes/fumaca.mjs        # dois bots: comando, histórico, apagar, eventos
-node testes/voz.mjs           # dois bots na voz: ICE + DTLS fechados, track recebida
+node testes/fumaca.mjs        # dois bots: comando, histórico, apagar, voz no chat, menção
+node testes/curinga.mjs       # curinga `*`: comando em sala de texto criada depois do start()
+node testes/voz.mjs           # dois bots na voz: mesh fechada e `autorVoz` no evento
 node testes/voz-cliente.mjs   # bot ↔ cliente do navegador: SDP nos dois nomes e áudio
 # (o fumaca.mjs também manda um recado de voz e baixa o áudio de volta)
 ```
+
+Os testes acham o servidor no checkout irmão (`../discord2`); noutro layout,
+exporte `VERTICE_SERVIDOR=/caminho/do/vertice` antes de rodar.
+
+## Curinga: todos os canais de um tipo
+
+Se o painel liberar **todos os canais de texto** (ou de voz), a descoberta traz um
+item com `code: "*"`, e o SDK usa esse item para os canais que não estavam na
+lista (salas criadas depois). Nos comandos, o `code` do canal entregue ao handler
+já é o da sala de verdade — nunca `*`.
 
 ## Limites (do servidor, não do SDK)
 
