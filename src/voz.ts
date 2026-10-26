@@ -97,7 +97,11 @@ export interface OpcoesDeVoz {
    * frames). Without it the video m-line stays open and silent.
    */
   trackDeVideo?: unknown;
-  /** What to do with the audio that arrives from the other peers. */
+  /**
+   * Kept for API compatibility. By contract a bot does not receive media
+   * (people's microphone, screen audio or screen), so this is never called:
+   * the bot publishes (`audio[0]`, `video[0]`) and listens to nothing.
+   */
   aoReceberTrack?: (peerId: string, track: unknown) => void;
   /** Diagnostic sink. */
   log?: (mensagem: string) => void;
@@ -117,6 +121,36 @@ export interface EntradaNaVoz {
 
 /** How long {@link Voz.entrar} waits for the server's `voice.joined`. */
 const ESPERA_DA_ENTRADA_MS = 15_000;
+
+/**
+ * Direção das m-lines do bot — a política de mídia do contrato:
+ *
+ * | m-line | bot envia | bot recebe |
+ * | --- | --- | --- |
+ * | `audio[0]` microfone | sim (`sendonly`) | **nunca** |
+ * | `audio[1]` som da tela | não (`inactive`) | **nunca** |
+ * | `video[0]` tela | quando transmite | **nunca** |
+ *
+ * O bot é surdo e cego por contrato: quem dita isso é a direção que ele põe no
+ * SDP (oferta e resposta), e o par ajusta o outro lado. Sem `recvonly` em
+ * nenhuma m-line, o navegador de quem compartilha não manda nada para ele.
+ */
+const DIRECAO_DO_MIC = "sendonly";
+const DIRECAO_DO_SOM_DA_TELA = "inactive";
+const DIRECAO_DO_VIDEO = "inactive";
+
+/** Direção do vídeo conforme o bot esteja transmitindo ou não. */
+const direcaoDoVideo = (transmitindo: boolean): "sendonly" | "inactive" =>
+  transmitindo ? "sendonly" : DIRECAO_DO_VIDEO;
+
+/** Aplica a política nas três m-lines (na ordem fixa do layout). */
+const aplicarPolitica = (conexao: ConexaoDeVoz, transmitindo: boolean): void => {
+  const [mic, som, video] = conexao.getTransceivers();
+  if (mic) mic.direction = DIRECAO_DO_MIC;
+  if (som) som.direction = DIRECAO_DO_SOM_DA_TELA;
+  if (video) video.direction = direcaoDoVideo(transmitindo);
+};
+
 
 /**
  * Voice client for a {@link Bot}.
@@ -148,8 +182,6 @@ export class Voz {
   #fonte: FonteDeAudio | null = null;
   #video: unknown = null;
   #fonteDeVideo: FonteDeVideo | null = null;
-  /** `true` depois de um `transmitir(null)`: a m-line vira `recvonly`. */
-  #parado = false;
   #pendente: {
     resolver: (entrada: EntradaNaVoz) => void;
     rejeitar: (erro: Error) => void;
@@ -299,7 +331,6 @@ export class Voz {
    */
   async transmitir(track: unknown | null): Promise<void> {
     this.#video = track ?? null;
-    this.#parado = !this.#video;
     if (this.#canal) this.#anunciarTransmissao(Boolean(this.#video));
     for (const [peerId, conexao] of this.#conexoes)
       await this.#aplicarVideo(peerId, conexao);
@@ -338,12 +369,10 @@ export class Voz {
   async #trocarVideo(conexao: ConexaoDeVoz): Promise<boolean> {
     const transceiver = conexao.getTransceivers()[2];
     if (!transceiver) return false;
-    // Só mexe na direção quando há vídeo para enviar ou quando o bot parou de
-    // propósito: `recvonly` cala a m-line (o wrtc mantém o msid depois de um
-    // `replaceTrack(null)` e seguiria mandando o último quadro), e quem nunca
-    // transmitiu continua `sendrecv` — precisa continuar recebendo a tela dos
-    // outros.
-    const desejada = this.#video ? "sendrecv" : this.#parado ? "recvonly" : null;
+    // `sendonly` quando transmite, `inactive` quando não: o wrtc mantém o msid
+    // depois de um `replaceTrack(null)` e seguiria mandando o último quadro, e
+    // `inactive` cala de vez. O bot nunca põe `recvonly` — ele não assiste.
+    const desejada = direcaoDoVideo(Boolean(this.#video));
     const mesma = mesmaTrack(transceiver.sender.track, this.#video);
     const mesmaDirecao = desejada === null || transceiver.direction === desejada;
     if (mesma && mesmaDirecao) return false;
@@ -429,14 +458,20 @@ export class Voz {
       iceServers: this.#bot.iceServers,
     });
     // The offerer creates the three m-lines; the answerer reuses the ones from the SDP.
+    // Both sides get the media policy (the bot never receives), so a peer that
+    // insists on `sendrecv` still ends up sending nothing.
     if (ofertante)
       for (const tipo of ["audio", "audio", "video"] as const)
-        conexao.addTransceiver(tipo, { direction: "sendrecv" });
+        conexao.addTransceiver(tipo, { direction: "inactive" });
+    aplicarPolitica(conexao, Boolean(this.#video));
     conexao.onicecandidate = (evento) => {
       if (evento.candidate)
         this.#enviar(peerId, { type: "candidate", candidate: evento.candidate } as SinalDeVoz);
     };
-    conexao.ontrack = (evento) => this.#opcoes.aoReceberTrack?.(peerId, evento.track);
+    // Política: o bot não ouve nem assiste ninguém. O `ontrack` dispara mesmo
+    // em m-lines que a gente não usa (o navegador cria o receiver antes de ler
+    // a direção), então nem repassamos: `aoReceberTrack` continua na API, mas
+    // não deve ser chamado — mídia de participantes não chega aqui.
     this.#conexoes.set(peerId, conexao);
     return conexao;
   }
@@ -521,9 +556,9 @@ export class Voz {
     }
     await conexao.setRemoteDescription({ type: "offer", sdp });
     await this.#despejarCandidatos(peerId, conexao);
-    // The SDP carries the three m-lines; forcing `sendrecv` is what lets the bot
-    // speak even when the offer arrived as `recvonly`.
-    for (const transceiver of conexao.getTransceivers()) transceiver.direction = "sendrecv";
+    // The SDP carries the three m-lines: a política manda nelas (o bot fala e
+    // não ouve), e é ela que impede o navegador de mandar áudio para o bot.
+    aplicarPolitica(conexao, Boolean(this.#video));
     const primeiro = conexao.getTransceivers()[0];
     if (primeiro && !primeiro.sender.track)
       await primeiro.sender.replaceTrack(this.track);
