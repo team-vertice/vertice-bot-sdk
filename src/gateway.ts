@@ -3,7 +3,8 @@
 //
 // It uses Node's global WebSocket (22+), so the SDK has no runtime dependency.
 // The interface is deliberately the browser's.
-import type { ComandoAnunciado, Eventos, Sessao } from "./tipos.js";
+import type { BotaoDeBot,
+  ComandoAnunciado, Eventos, Sessao } from "./tipos.js";
 
 /** `WebSocket.readyState` for an open socket. */
 const ABERTO = 1;
@@ -47,6 +48,8 @@ export interface OpcoesGateway {
   intents: string[];
   /** Commands for the client's autocomplete; resent on every connection. */
   comandos?: ComandoAnunciado[];
+  /** Botões do card do bot; resent on every connection. */
+  botoes?: BotaoDeBot[];
   /** Heartbeat interval in milliseconds, as told by the server. */
   heartbeatMs: number;
   /** Called for every dispatched event (op 0). */
@@ -287,12 +290,18 @@ export class Gateway {
    */
   #identificar(ws: WebSocket, sessao: Sessao): void {
     const comandos = this.opcoes.comandos ?? [];
+    const botoes = this.opcoes.botoes ?? [];
     const envelope =
       this.#seq > 0
-        ? { op: 6, d: { sessao: sessao.sessao, seq: this.#seq, comandos } }
+        ? { op: 6, d: { sessao: sessao.sessao, seq: this.#seq, comandos, botoes } }
         : {
             op: 2,
-            d: { sessao: sessao.sessao, intents: this.opcoes.intents, comandos },
+            d: {
+              sessao: sessao.sessao,
+              intents: this.opcoes.intents,
+              comandos,
+              botoes,
+            },
           };
     ws.send(JSON.stringify(envelope));
   }
