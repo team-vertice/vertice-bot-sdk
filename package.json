@@ -1,6 +1,6 @@
 {
   "name": "@openvertice/bot-sdk",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "SDK para escrever bots do Vértice: gateway, mensagens e voz (WebRTC), sem dependência de runtime",
   "type": "module",
   "main": "./dist/src/index.js",
@@ -25,7 +25,8 @@
     "prepack": "npm run build",
     "eco": "node dist/exemplos/eco.js",
     "radio": "node dist/exemplos/radio.js",
-    "recado": "node dist/exemplos/recado.js"
+    "recado": "node dist/exemplos/recado.js",
+    "tv": "node dist/exemplos/tv.js"
   },
   "dependencies": {},
   "optionalDependencies": {
