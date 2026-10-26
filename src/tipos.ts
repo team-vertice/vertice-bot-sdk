@@ -99,6 +99,12 @@ export interface PreviaDeLink {
   site: string;
 }
 
+/** Voice room someone is in, as reported by the server. */
+export interface SalaDeVoz {
+  code: string;
+  nome: string;
+}
+
 /** A message, as delivered by `message.created` and returned by the send routes. */
 export interface Mensagem {
   /** Message id, unique inside the channel. */
@@ -111,6 +117,12 @@ export interface Mensagem {
   autorId?: string | null;
   /** `true` when the author is a bot — this one included. */
   autorBot: boolean;
+  /**
+   * Voice room the author was in when the message was sent (`null` = not in
+   * voice). Only on `message.created`/`mention` — it is a snapshot, so it is
+   * absent from the history.
+   */
+  autorVoz?: SalaDeVoz | null;
   /** Kind of payload the message carries. */
   tipo?: "texto" | "arquivo" | "voz";
   /** Text content; `null` for attachments without a caption. */
@@ -214,7 +226,11 @@ export interface Eventos {
   /** Another peer left the voice room. */
   "voice.peer.left": { id: string };
   /** The bot left (or was removed from) the voice room. */
-  "voice.left": { code: string; motivo: string };
+  /**
+   * Saiu da sala. `pedido` = o bot pediu; `acesso` = o servidor o tirou porque a
+   * sala saiu da lista de canais de voz do token (editada no painel).
+   */
+  "voice.left": { code: string; motivo: "pedido" | "acesso" };
   /** WebRTC signaling addressed to this bot by peer `de`. */
   "voice.signal": { de: string; signal: SinalDeVoz };
 }
