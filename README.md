@@ -150,8 +150,9 @@ parar();
 O bot entra **só quando pede** — `start()` nunca entra na voz. O layout dos
 transceivers é o mesmo dos clientes (`audio[0]` = microfone, `audio[1]` = som da
 transmissão, `video[0]` = tela) e a oferta cruzada é resolvida pelo id, como nos
-dois lados. `aoReceberTrack` recebe o áudio dos outros pares, se você quiser
-monitorar ou gravar.
+dois lados. **O bot não recebe mídia:** ele negocia `audio[0]` como `sendonly` e
+as outras m-lines como `inactive`, então o áudio e a tela das pessoas não chegam
+nele — `aoReceberTrack` existe por compatibilidade e não é chamado.
 
 `@roamhq/wrtc` exige blocos de **480 amostras** em 48 kHz (10 ms) no
 `RTCAudioSource` — é o que `tocarTom` faz; lendo arquivo, respeite o mesmo
@@ -201,8 +202,9 @@ O que você precisa saber:
   nas opções publica desde a primeira oferta, sem precisar renegociar.
 - `fonteDeVideo` exige um transporte com vídeo (`criarTransporteWrtc()`); com um
   transporte só de áudio, o getter lança um erro explicando.
-- Receber imagem de alguém já funciona: `aoReceberTrack` entrega qualquer track —
-  para decodificar, use o `RTCVideoSink` do wrtc.
+- O bot **não** recebe a tela de ninguém: `video[0]` é `sendonly`/`inactive`, e o
+  cliente recusa enviar mídia para bot. Para ver o que ele transmite, o outro
+  lado é uma pessoa (o `testes/video.mjs` usa um peer tipo navegador).
 - **Áudio junto:** a `Voz` publica a track de `track` em `audio[0]` e o vídeo em
   `video[0]`; é só alimentar a fonte de áudio (PCM de 48 kHz em blocos de 480
   amostras) e chamar `transmitir`. O exemplo `tv` faz os dois: barras coloridas
