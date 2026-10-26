@@ -236,9 +236,25 @@ console.log(
 
 console.log("Reconexão: a vaga na voz é soltada e o `entrar` volta a valer");
 
+{
+  // Two quick `entrar()` calls: the first is superseded and the second waits for
+  // `voice.joined`. Neither may hang (the old timer used to drop the new one).
+  const { bot, voz } = vozDeMentira();
+  const primeira = voz.entrar("PATIO").then(() => "ok", (erro) => erro.message);
+  const segunda = voz.entrar("PATIO").then(() => "ok", (erro) => erro.message);
+  assert.equal(await primeira, "Outra entrada na voz foi pedida antes desta.");
+  bot.emitir("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
+  assert.equal(await segunda, "ok");
+}
+
+console.log("Entradas simultâneas: a antiga é recusada e a nova conclui");
+
 // ---- 2. End to end: bot ↔ "browser" with real audio -------------------------
 
-const raiz = new URL("../../", import.meta.url).pathname;
+// Sibling checkout of the Vértice server (override with VERTICE_SERVIDOR).
+const raiz =
+  process.env.VERTICE_SERVIDOR ??
+  new URL("../../discord2/", import.meta.url).pathname;
 const pasta = mkdtempSync(join(tmpdir(), "sdk-voz-cliente-"));
 process.env.VERTICE_CHAT_DADOS = pasta;
 process.env.VERTICE_AUTH = "servidor";
