@@ -9,7 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bot, Voz, criarTransporteWrtc, tocarTom } from "../dist/src/index.js";
 
-const raiz = new URL("../../", import.meta.url).pathname;
+// Sibling checkout of the Vértice server (override with VERTICE_SERVIDOR).
+const raiz =
+  process.env.VERTICE_SERVIDOR ??
+  new URL("../../discord2/", import.meta.url).pathname;
 const pasta = mkdtempSync(join(tmpdir(), "sdk-voz-"));
 process.env.VERTICE_CHAT_DADOS = pasta;
 process.env.VERTICE_AUTH = "servidor";
@@ -76,6 +79,8 @@ const b = new Bot({ token: criadoB.token, baseUrl });
 const transporteA = await criarTransporteWrtc();
 const transporteB = await criarTransporteWrtc();
 const recebidas = [];
+const mensagensNoB = [];
+b.on("message.created", (m) => mensagensNoB.push(m));
 const vozA = new Voz(a, { transporte: transporteA });
 const vozB = new Voz(b, {
   transporte: transporteB,
@@ -110,11 +115,32 @@ try {
   assert.equal(chegou.peerId, `bot:${criadoA.bot.id}`);
   assert.ok(chegou.track, "a track recebida não pode ser nula");
 
+  // `autorVoz`: quem escreve de dentro da voz já diz em que sala está.
+  await a.enviar("PATIO", "oi da sala de voz");
+  const daVoz = await esperar(
+    () => mensagensNoB.find((m) => m.texto === "oi da sala de voz"),
+    5_000,
+    "a mensagem do A no B",
+  );
+  assert.deepEqual(daVoz.autorVoz, { code: "PATIO", nome: "Pátio" });
+
+  // Fora da voz, o campo vem nulo (é retrato do instante, não histórico).
+  vozB.sair();
+  await esperar(() => vozB.canal === null, 5_000, "o bot B sair da voz");
+  await new Promise((r) => setTimeout(r, 100));
+  await b.enviar("PATIO", "agora de fora");
+  const deFora = await esperar(
+    () => mensagensNoB.find((m) => m.texto === "agora de fora"),
+    5_000,
+    "a mensagem do B no próprio B",
+  );
+  assert.equal(deFora.autorVoz, null);
+
   vozA.sair();
   await esperar(() => vozA.canal === null, 5_000, "o bot A sair da voz");
   assert.equal(vozA.canal, null);
 
-  console.log("Voz: 8 verificações passaram (ICE e DTLS fechados entre os dois bots)");
+  console.log("Voz: 10 verificações passaram (mesh fechada e `autorVoz` no evento)");
 } finally {
   pararTom();
   vozA.sair();
