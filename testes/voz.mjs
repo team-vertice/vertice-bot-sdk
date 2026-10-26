@@ -106,14 +106,15 @@ try {
     "quem já estava na sala aparece para quem entra",
   );
 
-  // B's `ontrack` only fires once the mesh is closed: ICE + DTLS + audio.
-  const chegou = await esperar(
-    () => recebidas[0],
-    20_000,
-    "a track de áudio do bot A no bot B",
+  // Política de mídia: bot não ouve nem assiste ninguém — dois bots na mesma
+  // sala negociam `sendonly`/`inactive` dos dois lados, então nenhuma track
+  // cruza a malha. O que a sala prova aqui é justamente a ausência de mídia.
+  await new Promise((resolver) => setTimeout(resolver, 4000));
+  assert.deepEqual(
+    recebidas.map(({ peerId }) => peerId),
+    [],
+    `bot não pode receber mídia (chegou: ${recebidas.length})`,
   );
-  assert.equal(chegou.peerId, `bot:${criadoA.bot.id}`);
-  assert.ok(chegou.track, "a track recebida não pode ser nula");
 
   // `autorVoz`: quem escreve de dentro da voz já diz em que sala está.
   await a.enviar("PATIO", "oi da sala de voz");
@@ -140,7 +141,9 @@ try {
   await esperar(() => vozA.canal === null, 5_000, "o bot A sair da voz");
   assert.equal(vozA.canal, null);
 
-  console.log("Voz: 10 verificações passaram (mesh fechada e `autorVoz` no evento)");
+  console.log(
+    `Voz: 10 verificações passaram (malha fechada, nenhuma mídia entre bots e \`autorVoz\` no evento)`,
+  );
 } finally {
   pararTom();
   vozA.sair();
