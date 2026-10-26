@@ -4,6 +4,7 @@ import { ErroDaApi, Http } from "./http.js";
 import { Gateway, type EstadoDoGateway } from "./gateway.js";
 import type {
   CanalDeTexto,
+  BotaoDeBot,
   ComandoAnunciado,
   Descoberta,
   ServidorIce,
@@ -26,6 +27,11 @@ export interface OpcoesDoBot {
   intents?: Intencao[];
   /** Diagnostics: one line per state change. */
   log?: (mensagem: string) => void;
+  /**
+   * Botões do card (abaixo do nome), anunciados no `identify` e reenviados
+   * quando mudam.
+   */
+  botoes?: BotaoDeBot[];
 }
 
 /** What a command handler receives on every invocation. */
@@ -84,6 +90,7 @@ export class Bot {
   readonly #log: (mensagem: string) => void;
   readonly #ouvintes = new Map<string, Set<(dados: never) => void>>();
   readonly #comandos: Comando[] = [];
+  #botoes: BotaoDeBot[] = [];
   readonly #ouvintesDeEstado = new Set<(estado: EstadoDoGateway) => void>();
   #descoberta: Descoberta | null = null;
   #sessao: Sessao | null = null;
@@ -94,6 +101,7 @@ export class Bot {
   constructor(opcoes: OpcoesDoBot) {
     this.#http = new Http({ baseUrl: opcoes.baseUrl, token: opcoes.token });
     this.#intents = opcoes.intents ?? ["MESSAGES"];
+    this.#botoes = (opcoes.botoes ?? []).map((botao) => ({ ...botao }));
     this.#log = opcoes.log ?? (() => {});
   }
 
@@ -154,6 +162,7 @@ export class Bot {
       heartbeatMs: this.#descoberta.gateway.heartbeatMs,
       intents: this.#intents,
       comandos: this.#anunciarComandos(),
+      botoes: this.#anunciarBotoes(),
       sessao: () => this.#sessaoValida(),
       aoEvento: (t, d) => this.#despachar(t, d),
       aoEstado: (estado, detalhe) => {
@@ -320,6 +329,38 @@ export class Bot {
     // autocomplete updates immediately).
     if (this.#gateway?.estado === "pronto")
       this.#gateway.agir("comandos", { comandos: anunciados });
+    return anunciados;
+  }
+
+  /**
+   * Troca os botões do card do bot (abaixo do nome, no palco de voz).
+   *
+   * Vale na hora: quem está na sala recebe o `peer-updated` com a lista nova.
+   *
+   * @param lista Botões na ordem em que devem aparecer (máx. 6).
+   * @returns This bot.
+   */
+  botoes(lista: BotaoDeBot[]): this {
+    this.#botoes = lista.map((botao) => ({ ...botao }));
+    this.#anunciarBotoes();
+    return this;
+  }
+
+  /** The buttons currently announced (copy, in order). */
+  get botoesAtuais(): BotaoDeBot[] {
+    return this.#botoes.map((botao) => ({ ...botao }));
+  }
+
+  /**
+   * Builds the button list announced on `identify` and pushes it to a live
+   * gateway, so changing the card does not need a reconnect.
+   *
+   * @returns The list to announce.
+   */
+  #anunciarBotoes(): BotaoDeBot[] {
+    const anunciados = this.#botoes.map((botao) => ({ ...botao }));
+    if (this.#gateway?.estado === "pronto")
+      this.#gateway.agir("botoes", { botoes: anunciados });
     return anunciados;
   }
 
