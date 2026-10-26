@@ -21,6 +21,7 @@ export type {
   Mensagem,
   PeerDaVoz,
   PreviaDeLink,
+  SalaDeVoz,
   ServidorIce,
   Sessao,
   SinalDeVoz,
