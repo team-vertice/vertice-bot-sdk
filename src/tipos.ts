@@ -161,6 +161,48 @@ export interface SinalDeVoz {
 }
 
 /** A command announced on `identify`, used by the client's autocomplete. */
+/** CSS de um botão: objeto (`{ color: "#fff" }`) ou string (`"color:#fff"`). */
+export type EstilosDeBotao = Record<string, string> | string;
+
+/** O que um clique dispara e como o botão se desenha. */
+export interface AcaoDeBotao {
+  /** O que chega em `interaction.created` quando o botão é usado. */
+  action: string;
+  /** Rótulo curto (title/aria-label e o texto ao lado do ícone). */
+  actionText?: string;
+  /** SVG inline, ex.: `<svg viewBox="0 0 24 24"><path d="…"/></svg>`. */
+  Icone?: string;
+  styles?: EstilosDeBotao;
+}
+
+/** Botão de ícone: aparece na linha da base do card e dispara no clique. */
+export interface BotaoDeIcone extends AcaoDeBotao {
+  Icone: string;
+}
+
+/**
+ * Item de texto: o card mostra `texto` e o popup o repete trocando cada
+ * `[chave]` pelo botão daquela chave (`actions[chave]`).
+ *
+ * ```ts
+ * { texto: "pedido [abrir] e mais [fechar]", actions: { abrir: { action: "pedir" } } }
+ * ```
+ */
+export interface BotaoDeTexto {
+  texto: string;
+  actions: Record<string, AcaoDeBotao>;
+  /**
+   * Ícone que **substitui** o texto no card (o popup continua com o texto).
+   * Pode vir sozinho, com `label`, ou os dois independentes.
+   */
+  Icone?: string;
+  /** Rótulo curto no card, no lugar do texto (com ou sem ícone). */
+  label?: string;
+}
+
+/** Botão que o bot põe no próprio card (abaixo do nome). */
+export type BotaoDeBot = BotaoDeIcone | BotaoDeTexto;
+
 export interface ComandoAnunciado {
   /** Command name, without the channel prefix (e.g. `"tocar"`). */
   nome: string;
@@ -231,6 +273,21 @@ export interface Eventos {
    * sala saiu da lista de canais de voz do token (editada no painel).
    */
   "voice.left": { code: string; motivo: "pedido" | "acesso" };
+  /**
+   * Alguém clicou num botão do card do bot. `action` é a que veio no botão;
+   * `autorVoz` diz onde quem clicou está na voz (o mesmo retrato de
+   * `message.created`).
+   */
+  "interaction.created": {
+    id: string;
+    sala: string | null;
+    action: string;
+    actionText: string | null;
+    texto: string | null;
+    autor: string | null;
+    autorId: string | null;
+    autorVoz: { code: string; nome: string } | null;
+  };
   /** WebRTC signaling addressed to this bot by peer `de`. */
   "voice.signal": { de: string; signal: SinalDeVoz };
 }
