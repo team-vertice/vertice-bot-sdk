@@ -3,27 +3,36 @@
 // It is loaded only when someone actually uses voice — a text-only bot never
 // downloads a native binary. The Node 24 spike (ABI 137) is documented in the
 // README.
-import type { ConexaoDeVoz, FonteDeAudio, TransporteDeVoz } from "./voz.js";
+import type {
+  ConexaoDeVoz,
+  FonteDeAudio,
+  FonteDeVideo,
+  TransporteDeVoz,
+} from "./voz.js";
 import type { ServidorIce } from "./tipos.js";
 
 /** The pieces of `@roamhq/wrtc` this SDK touches. */
 interface ModuloWrtc {
   RTCPeerConnection: new (config: unknown) => ConexaoDeVoz;
-  nonstandard: { RTCAudioSource: new () => FonteDeAudio & {
-    /** Pushes one PCM block into the source. */
-    onData(dados: {
-      /** Interleaved signed 16-bit samples. */
-      samples: Int16Array;
-      /** Sample rate in Hz (48 kHz for wrtc). */
-      sampleRate: number;
-      /** Bits per sample (16). */
-      bitsPerSample: number;
-      /** Number of channels (1 = mono). */
-      channelCount: number;
-      /** Frames in this block (480 at 48 kHz, i.e. 10 ms). */
-      numberOfFrames: number;
-    }): void;
-  } };
+  nonstandard: {
+    /** Frame source: feed it I420 frames with `onFrame`. */
+    RTCVideoSource: new () => FonteDeVideo;
+    RTCAudioSource: new () => FonteDeAudio & {
+      /** Pushes one PCM block into the source. */
+      onData(dados: {
+        /** Interleaved signed 16-bit samples. */
+        samples: Int16Array;
+        /** Sample rate in Hz (48 kHz for wrtc). */
+        sampleRate: number;
+        /** Bits per sample (16). */
+        bitsPerSample: number;
+        /** Number of channels (1 = mono). */
+        channelCount: number;
+        /** Frames in this block (480 at 48 kHz, i.e. 10 ms). */
+        numberOfFrames: number;
+      }): void;
+    };
+  };
 }
 
 /** Module cache: the native addon is imported at most once per process. */
@@ -91,6 +100,7 @@ export async function criarTransporteWrtc(): Promise<TransporteDeVoz> {
     },
     /** Creates the PCM source that feeds the published audio track. */
     criarFonteDeAudio: () => new wrtc.nonstandard.RTCAudioSource(),
+    criarFonteDeVideo: () => new wrtc.nonstandard.RTCVideoSource(),
     /** Closes every connection this transport opened. */
     fechar() {
       for (const conexao of abertas) conexao.close();
