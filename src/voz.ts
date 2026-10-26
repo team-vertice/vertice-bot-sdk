@@ -192,12 +192,17 @@ export class Voz {
   /**
    * Joins a voice channel and offers to everyone already there.
    *
+   * A new call supersedes one still waiting for `voice.joined`: the previous
+   * promise is rejected instead of being abandoned — its timer would otherwise
+   * clear the new attempt and leave the second caller hanging.
+   *
    * @param code Channel code (case-insensitive).
    * @returns The room information, once the server confirms the join.
-   * @throws {Error} When the server rejects the join or does not confirm it
-   * within {@link ESPERA_DA_ENTRADA_MS}.
+   * @throws {Error} When the server rejects the join, does not confirm it within
+   * {@link ESPERA_DA_ENTRADA_MS}, or a newer `entrar()` was called first.
    */
   async entrar(code: string): Promise<EntradaNaVoz> {
+    this.#falharEntrada("Outra entrada na voz foi pedida antes desta.");
     const promessa = new Promise<EntradaNaVoz>((resolver, rejeitar) => {
       const prazo = setTimeout(() => {
         this.#pendente = null;
