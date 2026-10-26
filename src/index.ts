@@ -11,7 +11,12 @@ export { Bot, ErroDaApi } from "./cliente.js";
 export type { ContextoDoComando, OpcoesDoBot } from "./cliente.js";
 export type { EstadoDoGateway, OpcoesGateway } from "./gateway.js";
 export type {
+  AcaoDeBotao,
   AnexoDaMensagem,
+  BotaoDeBot,
+  BotaoDeIcone,
+  BotaoDeTexto,
+  EstilosDeBotao,
   CanalDeTexto,
   CanalDeVoz,
   Descoberta,
