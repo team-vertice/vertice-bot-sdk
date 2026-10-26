@@ -32,6 +32,7 @@ export type {
   ConexaoDeVoz,
   EntradaNaVoz,
   FonteDeAudio,
+  FonteDeVideo,
   OpcoesDeVoz,
   TransporteDeVoz,
 } from "./voz.js";
