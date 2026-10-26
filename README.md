@@ -164,6 +164,62 @@ alcança é o **token** — a lista de canais do painel. E ela vale na hora: se
 se um canal de texto sair da lista, param de chegar eventos dele. Com
 `motivo: "pedido"` é a saída que você pediu em `voz.sair()`.
 
+## Vídeo
+
+O bot publica vídeo na `video[0]` — a mesma m-line que os clientes usam para a
+tela. Não precisa de nada novo no servidor: a mídia é WebRTC de par a par.
+
+```ts
+const transporte = await criarTransporteWrtc();
+const voz = new Voz(bot, { transporte });
+await bot.start();
+await voz.entrar("CINEMA");
+
+const fonte = voz.fonteDeVideo;              // wrtc: RTCVideoSource
+const track = fonte.createTrack();
+
+// Quadro I420: Y (largura × altura) + U e V (um quarto cada) = 1,5 byte/pixel.
+const largura = 320, altura = 180;
+const quadro = new Uint8ClampedArray(largura * altura * 1.5);
+quadro.fill(120);
+fonte.onFrame?.({ width: largura, height: altura, data: quadro });
+
+await voz.transmitir(track);   // entra no ar (anuncia a presença também)
+await voz.transmitir(null);    // sai do ar; a m-line fica `recvonly`
+```
+
+O que você precisa saber:
+
+- `transmitir(track)` troca a track da m-line de vídeo e **renegocia** com cada
+  par; com `null`, a m-line vira `recvonly` e para de mandar imagem. Voltar é só
+  chamar de novo — é o teste `testes/video.mjs` (quadros chegando, parando e
+  voltando).
+- A **presença** vai junto: `transmitir` manda `voz.presenca { transmitindo }`.
+  Ela é obrigatória, não é enfeite: o cliente só monta o painel de vídeo quando
+  a presença diz que a pessoa está transmitindo (a track sozinha não basta).
+- `voz.video` diz o que está publicado (`null` = fora do ar) e `trackDeVideo`
+  nas opções publica desde a primeira oferta, sem precisar renegociar.
+- `fonteDeVideo` exige um transporte com vídeo (`criarTransporteWrtc()`); com um
+  transporte só de áudio, o getter lança um erro explicando.
+- Receber imagem de alguém já funciona: `aoReceberTrack` entrega qualquer track —
+  para decodificar, use o `RTCVideoSink` do wrtc.
+- **Áudio junto:** a `Voz` publica a track de `track` em `audio[0]` e o vídeo em
+  `video[0]`; é só alimentar a fonte de áudio (PCM de 48 kHz em blocos de 480
+  amostras) e chamar `transmitir`. O exemplo `tv` faz os dois: barras coloridas
+  na tela e um bipe de 120 ms por segundo no áudio — se o bipe para, o áudio
+  parou.
+
+Custo: a malha manda o vídeo **uma vez por par** (sem SFU nem simulcast). Para
+uma sala cheia, prefira resolução baixa e poucos quadros por segundo.
+
+O exemplo `exemplos/tv.ts` (`npm run tv`) já é um gerador de padrão de teste:
+`!tv [SALA]` entra na voz e publica as barras coloridas com uma barra branca
+atravessando o quadro **e um bipe de 120 ms por segundo** no áudio, `!parar` tira
+imagem e som do ar sem deixar a sala, `!sair` encerra a voz e `!quadros` mostra
+quantos quadros já foram gerados. Tamanho e taxa saem de
+`VERTICE_VIDEO_LARGURA`, `VERTICE_VIDEO_ALTURA` e `VERTICE_VIDEO_FPS` (padrão
+320×180 a 10 q/s); a frequência do bipe vem de `VERTICE_TOM` (padrão 1000 Hz).
+
 ## Exemplos
 
 ```bash
@@ -172,6 +228,7 @@ cp .env.example .env        # e edite o VERTICE_BOT_TOKEN
 npm run eco                 # repete e responde !ping
 npm run radio               # !entrar toca um tom na voz
 npm run recado              # !recado manda áudio no chat
+npm run tv                  # !tv publica padrão de vídeo + bipe de áudio na voz
 ```
 
 Os exemplos carregam o `.env` da raiz do pacote na partida (com o leitor nativo
@@ -196,6 +253,7 @@ node testes/fumaca.mjs        # dois bots: comando, histórico, apagar, voz no c
 node testes/curinga.mjs       # curinga `*`: comando em sala de texto criada depois do start()
 node testes/voz.mjs           # dois bots na voz: mesh fechada e `autorVoz` no evento
 node testes/voz-cliente.mjs   # bot ↔ cliente do navegador: SDP nos dois nomes e áudio
+node testes/video.mjs         # vídeo: quadros chegando no par, parando e voltando
 # (o fumaca.mjs também manda um recado de voz e baixa o áudio de volta)
 ```
 
