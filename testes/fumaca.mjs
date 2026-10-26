@@ -9,7 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bot, wavDeTom } from "../dist/src/index.js";
 
-const raiz = new URL("../../", import.meta.url).pathname;
+// Sibling checkout of the Vértice server (override with VERTICE_SERVIDOR).
+const raiz =
+  process.env.VERTICE_SERVIDOR ??
+  new URL("../../discord2/", import.meta.url).pathname;
 const pasta = mkdtempSync(join(tmpdir(), "sdk-bots-"));
 process.env.VERTICE_CHAT_DADOS = pasta;
 process.env.VERTICE_AUTH = "servidor";
