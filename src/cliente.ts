@@ -342,8 +342,16 @@ export class Bot {
     if (!mensagem.texto || !mensagem.sala) return;
     // The bot does not run its own commands: otherwise `!eco !eco …` would loop.
     if (mensagem.autorBot && mensagem.autorId === this.#descoberta?.bot.id) return;
-    const canal = this.#descoberta?.canais.texto.find((c) => c.code === mensagem.sala);
+    // `*` is the wildcard: the bot was granted every text channel, including
+    // the ones created after the discovery.
+    const canais = this.#descoberta?.canais.texto ?? [];
+    const canal =
+      canais.find((c) => c.code === mensagem.sala) ??
+      canais.find((c) => c.code === "*");
     if (!canal) return;
+    // With the wildcard, `canal.code` is `*`; the room itself comes from the
+    // message. Replying (and deleting) must use the room, never the wildcard.
+    const sala = canal.code === "*" ? mensagem.sala : canal.code;
     const texto = mensagem.texto.trim();
     const prefixo = canal.prefixo;
     // Without a channel prefix, the command is simply the first token ("tocar x").
@@ -352,16 +360,20 @@ export class Bot {
     const [bruto = "", ...args] = semPrefixo.split(/\s+/);
     const nome = bruto.toLowerCase();
     const comando = this.#comandos.find(
-      (c) => c.nome === nome && (c.canais.length === 0 || c.canais.includes(canal.code)),
+      (c) =>
+        c.nome === nome &&
+        (c.canais.length === 0 || c.canais.includes(sala)),
     );
     if (!comando) return;
     const contexto: ContextoDoComando = {
       mensagem,
-      canal,
+      // Effective channel: `canal.code` is always a real room code, even when the
+      // grant came from the wildcard.
+      canal: { ...canal, code: sala },
       args,
       resto: semPrefixo.slice(bruto.length).trim(),
-      responder: (resposta) => this.enviar(canal.code, resposta),
-      apagar: () => this.#http.apagar(canal.code, mensagem.id, this.#sessao?.sessao),
+      responder: (resposta) => this.enviar(sala, resposta),
+      apagar: () => this.#http.apagar(sala, mensagem.id, this.#sessao?.sessao),
     };
     Promise.resolve(comando.executar(contexto)).catch((erro: Error) =>
       this.#log(`comando ${comando.nome} falhou: ${erro.message}`),
