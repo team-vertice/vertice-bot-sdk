@@ -70,9 +70,10 @@ function transporteFalso() {
         localDescription: null,
         remoteDescription: null,
         transceivers: [],
-        addTransceiver() {
+        addTransceiver(tipo, opcoes) {
           this.transceivers.push({
-            direction: "sendrecv",
+            tipo,
+            direction: opcoes?.direction ?? "sendrecv",
             sender: { track: null, replaceTrack: async () => undefined },
           });
         },
@@ -157,6 +158,13 @@ const esperarSinal = async (bot, teste, ms = 1000) => {
   assert.equal(oferta.signal.description?.type, "offer");
   assert.equal(transporte.conexoes.length, 1);
   assert.deepEqual(logs.filter((linha) => linha.includes("falhou")), []);
+  // Política de mídia: o bot fala e não ouve. `inactive` nas outras duas m-lines
+  // é o que impede o navegador de mandar som da tela/tela para ele.
+  assert.deepEqual(
+    transporte.conexoes[0].transceivers.map((item) => item.direction),
+    ["sendonly", "inactive", "inactive"],
+    "o bot publica no microfone e não recebe em nenhuma m-line",
+  );
 }
 
 {
