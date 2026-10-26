@@ -213,12 +213,77 @@ Custo: a malha manda o vídeo **uma vez por par** (sem SFU nem simulcast). Para
 uma sala cheia, prefira resolução baixa e poucos quadros por segundo.
 
 O exemplo `exemplos/tv.ts` (`npm run tv`) já é um gerador de padrão de teste:
-`!tv [SALA]` entra na voz e publica as barras coloridas com uma barra branca
-atravessando o quadro **e um bipe de 120 ms por segundo** no áudio, `!parar` tira
-imagem e som do ar sem deixar a sala, `!sair` encerra a voz e `!quadros` mostra
-quantos quadros já foram gerados. Tamanho e taxa saem de
-`VERTICE_VIDEO_LARGURA`, `VERTICE_VIDEO_ALTURA` e `VERTICE_VIDEO_FPS` (padrão
-320×180 a 10 q/s); a frequência do bipe vem de `VERTICE_TOM` (padrão 1000 Hz).
+entra na sala de `VERTICE_CANAL` na partida (é onde o card com os botões
+aparece) e publica, pelo `!tv [SALA]` ou pelo botão **Transmitir**, as barras
+coloridas com uma barra branca atravessando o quadro **e um bipe de 120 ms por
+segundo** no áudio. No card, `Transmitir`/`Parar` (`tv.ligar`/`tv.parar`)
+controlam imagem e som e `Sair` (`tv.sair`) deixa a voz; a lista muda sozinha
+conforme o estado. Os mesmos comandos valem no texto: `!parar` tira imagem e som
+do ar sem deixar a sala, `!sair` encerra a voz e `!quadros` mostra quantos
+quadros já foram gerados. Tamanho e taxa saem de `VERTICE_VIDEO_LARGURA`,
+`VERTICE_VIDEO_ALTURA` e `VERTICE_VIDEO_FPS` (padrão 320×180 a 10 q/s); a
+frequência do bipe vem de `VERTICE_TOM` (padrão 1000 Hz).
+
+## Botões no card do bot
+
+O bot pode pôr botões embaixo do próprio nome, no palco de voz. Eles são
+anunciados no `identify` e podem ser trocados a qualquer momento:
+
+```ts
+const bot = new Bot({
+  token,
+  botoes: [
+    { action: "tocar", Icone: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', actionText: "Tocar" },
+    {
+      texto: "[a1] texto exemplo que vai dentro [a2] de um pop [a3]",
+      actions: {
+        a1: { action: "pedir", Icone: "<svg…>", actionText: "Pedir" },
+        a2: { action: "fechar", actionText: "Fechar" },
+        a3: { action: "abrir", Icone: "<svg…>" },
+      },
+    },
+  ],
+});
+
+bot.on("interaction.created", ({ action, autor, sala, texto, autorVoz }) => {
+  console.log(`${autor} clicou em ${action} na sala ${sala}`, texto, autorVoz);
+});
+
+// Depois, sem reconectar (a sala recebe `peer-updated` na hora):
+bot.botoes([{ action: "pular", Icone: "<svg…>", actionText: "Pular" }]);
+```
+
+Dois formatos, no mesmo array:
+
+- **ícone** (`{ action, Icone, actionText?, styles? }`): aparece redondo na linha
+  da base do card; o clique dispara a `action` direto.
+- **texto** (`{ texto, actions }`): o card mostra o texto com cada `[chave]`
+  identificada pelo rótulo; o clique abre um **popup** com o mesmo texto, agora
+  com cada `[chave]` trocada pelo botão daquela chave — e é ali que a ação é
+  disparada. Cada chave tem a sua própria ação.
+
+O item de texto também aceita `Icone` e `label`: eles trocam **o que aparece no
+card** (só ícone, só rótulo, ou os dois) — o popup continua sendo o `texto`
+completo com os botões. Sem nenhum dos dois, o card mostra o próprio texto.
+
+A chave da marca casa **sem caixa, sem acento e sem espaço sobrando**
+(`[Abrir Música]` = chave `abrir musica`), e duas chaves podem apontar para a
+mesma `action`.
+
+Regras (aplicadas pelo servidor, `limparBotoes`): até 6 botões, `action` única no
+bot inteiro (`[a-z0-9_.-]`, 32) — inclusive entre as chaves de `actions`, porque
+é a `action` que identifica o botão no clique — `texto` até **5000** caracteres
+(quebras de linha preservadas) com no máximo 3 chaves válidas, `actions` até 6 entradas, e cada ação precisa mostrar algo
+(ícone ou `actionText`). `styles` aceita objeto (`{ background: "#111" }`) ou
+string (`"background:#111;color:#fff;border-radius:999px"`) e passa por uma
+allowlist (cores, borda, raio, fonte, padding, gap, opacidade); o SVG é
+sanitizado no cliente antes de virar DOM, então `<script>`, `on*=` e `href`
+externo não passam.
+
+O exemplo `exemplos/tv.ts` usa a feature: o card traz `tv.ligar`, `tv.parar` e
+`tv.sair`, e `bot.botoes()` é chamado a cada mudança de estado (no ar, fora do
+ar, fora da sala) para a lista acompanhar. Como o card só existe no palco de
+voz, a tv entra em `VERTICE_CANAL` na partida.
 
 ## Exemplos
 
@@ -254,6 +319,7 @@ node testes/curinga.mjs       # curinga `*`: comando em sala de texto criada dep
 node testes/voz.mjs           # dois bots na voz: mesh fechada e `autorVoz` no evento
 node testes/voz-cliente.mjs   # bot ↔ cliente do navegador: SDP nos dois nomes e áudio
 node testes/video.mjs         # vídeo: quadros chegando no par, parando e voltando
+node testes/botoes.mjs        # botões no card: card na sala, clique vira interaction.created
 # (o fumaca.mjs também manda um recado de voz e baixa o áudio de volta)
 ```
 
