@@ -1,23 +1,24 @@
-// Vídeo do bot para uma pessoa: o bot publica a track na `video[0]`, um peer
-// tipo navegador (o mesmo do `voz-cliente.mjs`) recebe a imagem de verdade, e o
-// bot **não** recebe nada de ninguém — é a política de mídia do contrato.
+// Video from the bot to a person: the bot publishes the track on `video[0]`, a
+// browser-like peer (the same one as `voz-cliente.mjs`) receives the actual
+// picture, and the bot receives **nothing** from anyone — that is the contract's
+// media policy.
 //
 //   node testes/video.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Bot, Voz, criarTransporteWrtc } from "../dist/src/index.js";
+import { Bot, Voice, createWeriftTransport } from "../dist/src/index.js";
 
-const moduloWrtc = await import("@roamhq/wrtc");
-const wrtc = moduloWrtc.default ?? moduloWrtc;
+const wrtcModule = await import("@roamhq/wrtc");
+const wrtc = wrtcModule.default ?? wrtcModule;
 const { RTCPeerConnection, nonstandard } = wrtc;
 
-const raiz =
+const root =
   process.env.VERTICE_SERVIDOR ??
   new URL("../../discord2/", import.meta.url).pathname;
-const pasta = mkdtempSync(join(tmpdir(), "sdk-video-"));
-process.env.VERTICE_CHAT_DADOS = pasta;
+const dir = mkdtempSync(join(tmpdir(), "sdk-video-"));
+process.env.VERTICE_CHAT_DADOS = dir;
 process.env.VERTICE_AUTH = "servidor";
 process.env.VERTICE_JWT_SEGREDO = "segredo-de-teste-com-mais-de-32-caracteres";
 process.env.VERTICE_ADMIN_PORT = "0";
@@ -25,29 +26,29 @@ process.env.VERTICE_ADMIN_SENHA = "senha-do-painel-123";
 delete process.env.DATABASE_URL;
 delete process.env.VERTICE_CHAT_S3_ENDPOINT;
 
-const { startVerticeServer } = await import(join(raiz, "server/server.js"));
-const servidor = await startVerticeServer({ port: 0, chat: { dados: pasta } });
-const baseUrl = `http://127.0.0.1:${servidor.port}`;
+const { startVerticeServer } = await import(join(root, "server/server.js"));
+const server = await startVerticeServer({ port: 0, chat: { dados: dir } });
+const baseUrl = `http://127.0.0.1:${server.port}`;
 const basic = `Basic ${Buffer.from("admin:senha-do-painel-123").toString("base64")}`;
 
-const verificacoes = [];
-const checar = (nome, ok, detalhe = "") => {
-  verificacoes.push(ok);
-  console.log(`${ok ? "✔" : "✖"} ${nome}${detalhe ? ` — ${detalhe}` : ""}`);
+const checks = [];
+const check = (name, ok, detail = "") => {
+  checks.push(ok);
+  console.log(`${ok ? "✔" : "✖"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
 
-async function esperar(teste, ms, descricao) {
-  const fim = Date.now() + ms;
-  while (Date.now() < fim) {
-    const achado = teste();
-    if (achado) return achado;
+async function waitFor(probe, ms, description) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const found = probe();
+    if (found) return found;
     await new Promise((r) => setTimeout(r, 40));
   }
-  throw new Error(`não chegou: ${descricao}`);
+  throw new Error(`did not arrive: ${description}`);
 }
 
-const criado = await (
-  await fetch(`http://127.0.0.1:${servidor.painel.porta}/api/bots`, {
+const created = await (
+  await fetch(`http://127.0.0.1:${server.painel.porta}/api/bots`, {
     method: "POST",
     headers: {
       Authorization: basic,
@@ -62,46 +63,46 @@ const criado = await (
     }),
   })
 ).json();
-const idDoBot = `bot:${criado.bot.id}`;
+const botId = `bot:${created.bot.id}`;
 
-// A "pessoa": convidado no WebSocket, como o cliente do navegador faz.
-const doHumano = [];
-const humano = new WebSocket(baseUrl.replace("http", "ws"));
-humano.addEventListener("message", (evento) =>
-  doHumano.push(JSON.parse(String(evento.data))),
+// The "person": a guest on the WebSocket, the way the browser client does it.
+const fromHuman = [];
+const human = new WebSocket(baseUrl.replace("http", "ws"));
+human.addEventListener("message", (event) =>
+  fromHuman.push(JSON.parse(String(event.data))),
 );
-await new Promise((ok, falha) => {
-  humano.addEventListener("open", ok, { once: true });
-  humano.addEventListener("error", falha, { once: true });
+await new Promise((ok, fail) => {
+  human.addEventListener("open", ok, { once: true });
+  human.addEventListener("error", fail, { once: true });
 });
-humano.send(JSON.stringify({ type: "cliente", protocolo: 1, versao: "teste" }));
-await esperar(() => doHumano.some((m) => m.type === "session"), 5000, "session");
-humano.send(JSON.stringify({ type: "guest", name: "Espectador" }));
-await esperar(() => doHumano.some((m) => m.type === "authenticated"), 5000, "authenticated");
-humano.send(JSON.stringify({ type: "join-room", code: "PATIO" }));
-await esperar(() => doHumano.some((m) => m.type === "room-joined"), 5000, "room-joined");
+human.send(JSON.stringify({ type: "cliente", protocolo: 1, versao: "teste" }));
+await waitFor(() => fromHuman.some((m) => m.type === "session"), 5000, "session");
+human.send(JSON.stringify({ type: "guest", name: "Espectador" }));
+await waitFor(() => fromHuman.some((m) => m.type === "authenticated"), 5000, "authenticated");
+human.send(JSON.stringify({ type: "join-room", code: "PATIO" }));
+await waitFor(() => fromHuman.some((m) => m.type === "room-joined"), 5000, "room-joined");
 
-const recebidas = [];
-const bot = new Bot({ token: criado.token, baseUrl });
-const transporte = await criarTransporteWrtc();
-const voz = new Voz(bot, {
-  transporte,
-  aoReceberTrack: (peerId, track) => recebidas.push({ peerId, track }),
+const received = [];
+const bot = new Bot({ token: created.token, baseUrl });
+const transport = await createWeriftTransport();
+const voice = new Voice(bot, {
+  transport,
+  onTrackReceived: (peerId, track) => received.push({ peerId, track }),
 });
 
-// O peer do navegador: só recebe, nunca oferece nem manda track.
+// The browser peer: it only receives, never offers and never sends a track.
 const pc = new RTCPeerConnection({ iceServers: [] });
-const pendentes = [];
-let quadros = 0;
+const pending = [];
+let frames = 0;
 const sinks = [];
-let sinalizando = true;
+let signaling = true;
 
 pc.onicecandidate = ({ candidate }) => {
   if (candidate)
-    humano.send(
+    human.send(
       JSON.stringify({
         type: "signal",
-        to: idDoBot,
+        to: botId,
         signal: { type: "candidate", candidate: candidate.toJSON() },
       }),
     );
@@ -110,110 +111,110 @@ pc.ontrack = ({ track }) => {
   if (track.kind !== "video") return;
   const sink = new nonstandard.RTCVideoSink(track);
   sink.onframe = () => {
-    quadros += 1;
+    frames += 1;
   };
   sinks.push(sink);
 };
 
-/** Responde as ofertas do bot e alimenta os candidatos, como o cliente faz. */
-const sinalizar = (async () => {
-  while (sinalizando) {
-    for (const mensagem of doHumano.splice(0)) {
-      if (mensagem.type !== "signal" || mensagem.from !== idDoBot) {
-        if (mensagem.type !== "signal") doHumano.push(mensagem);
+/** Answers the bot's offers and feeds the candidates, the way the client does. */
+const signalLoop = (async () => {
+  while (signaling) {
+    for (const message of fromHuman.splice(0)) {
+      if (message.type !== "signal" || message.from !== botId) {
+        if (message.type !== "signal") fromHuman.push(message);
         continue;
       }
-      const sinal = mensagem.signal;
-      if (sinal.type === "offer") {
-        await pc.setRemoteDescription(sinal.description ?? { type: "offer", sdp: sinal.sdp });
-        for (const candidato of pendentes.splice(0))
-          await pc.addIceCandidate(candidato).catch(() => undefined);
-        const resposta = await pc.createAnswer();
-        await pc.setLocalDescription(resposta);
-        humano.send(
+      const signal = message.signal;
+      if (signal.type === "offer") {
+        await pc.setRemoteDescription(signal.description ?? { type: "offer", sdp: signal.sdp });
+        for (const candidate of pending.splice(0))
+          await pc.addIceCandidate(candidate).catch(() => undefined);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        human.send(
           JSON.stringify({
             type: "signal",
-            to: idDoBot,
-            signal: { type: "answer", description: resposta },
+            to: botId,
+            signal: { type: "answer", description: answer },
           }),
         );
         continue;
       }
-      if (sinal.type === "candidate") {
+      if (signal.type === "candidate") {
         if (pc.remoteDescription)
-          await pc.addIceCandidate(sinal.candidate).catch(() => undefined);
-        else pendentes.push(sinal.candidate);
+          await pc.addIceCandidate(signal.candidate).catch(() => undefined);
+        else pending.push(signal.candidate);
       }
     }
     await new Promise((r) => setTimeout(r, 25));
   }
 })();
 
-// Quadro I420: Y (largura × altura) + U e V (um quarto cada) = 1,5 byte/pixel.
-const largura = 160;
-const altura = 120;
-const quadro = new Uint8ClampedArray(largura * altura * 1.5);
-const fonteVideo = transporte.criarFonteDeVideo();
-const trackVideo = fonteVideo.createTrack();
-let pintando = null;
-const comecarQuadros = () => {
-  let tom = 16;
-  pintando = setInterval(() => {
-    quadro.fill(tom);
-    tom = tom === 16 ? 235 : 16;
-    fonteVideo.onFrame({ width: largura, height: altura, data: quadro });
+// I420 frame: Y (width × height) + U and V (a quarter each) = 1.5 bytes/pixel.
+const width = 160;
+const height = 120;
+const frame = new Uint8ClampedArray(width * height * 1.5);
+const videoSource = transport.createVideoSource();
+const videoTrack = videoSource.createTrack();
+let painting = null;
+const startFrames = () => {
+  let tone = 16;
+  painting = setInterval(() => {
+    frame.fill(tone);
+    tone = tone === 16 ? 235 : 16;
+    videoSource.onFrame({ width, height, data: frame });
   }, 100);
 };
-const pararQuadros = () => {
-  if (pintando) clearInterval(pintando);
-  pintando = null;
+const stopFrames = () => {
+  if (painting) clearInterval(painting);
+  painting = null;
 };
 
 try {
   await bot.start();
-  await voz.entrar("PATIO");
-  await esperar(() => pc.connectionState === "connected", 20_000, "a malha fechar");
+  await voice.join("PATIO");
+  await waitFor(() => pc.connectionState === "connected", 20_000, "the mesh to close");
 
   await new Promise((r) => setTimeout(r, 1500));
-  checar("antes de transmitir, nenhum quadro chega", quadros === 0, `${quadros} quadro(s)`);
+  check("before publishing, no frame arrives", frames === 0, `${frames} frame(s)`);
 
-  // Publicar força a renegociação; os quadros começam a atravessar.
-  await voz.transmitir(trackVideo);
-  comecarQuadros();
-  const comImagem = await esperar(() => quadros >= 3, 20_000, "os quadros chegarem");
-  checar("a pessoa recebe imagem de verdade", Boolean(comImagem), `${quadros} quadros`);
+  // Publishing forces the renegotiation; the frames start crossing.
+  await voice.publish(videoTrack);
+  startFrames();
+  const withPicture = await waitFor(() => frames >= 3, 20_000, "the frames to arrive");
+  check("the person receives an actual picture", Boolean(withPicture), `${frames} frames`);
 
-  await voz.transmitir(null);
-  pararQuadros();
-  const antes = quadros;
+  await voice.publish(null);
+  stopFrames();
+  const before = frames;
   await new Promise((r) => setTimeout(r, 2000));
-  checar("depois de parar, os quadros param", quadros - antes <= 2, `${antes} → ${quadros}`);
+  check("after stopping, the frames stop", frames - before <= 2, `${before} → ${frames}`);
 
-  await voz.transmitir(trackVideo);
-  comecarQuadros();
-  const voltou = await esperar(() => quadros > antes + 2, 20_000, "os quadros voltarem");
-  checar("voltar a transmitir funciona", Boolean(voltou), `${quadros} quadros`);
+  await voice.publish(videoTrack);
+  startFrames();
+  const resumed = await waitFor(() => frames > before + 2, 20_000, "the frames to come back");
+  check("publishing again works", Boolean(resumed), `${frames} frames`);
 
-  checar(
-    "o bot não recebeu mídia de ninguém",
-    recebidas.length === 0,
-    `${recebidas.length} track(s)`,
+  check(
+    "the bot received no media from anyone",
+    received.length === 0,
+    `${received.length} track(s)`,
   );
 } finally {
-  sinalizando = false;
-  pararQuadros();
+  signaling = false;
+  stopFrames();
   for (const sink of sinks) sink.stop();
-  voz.sair();
+  voice.leave();
   pc.close();
-  humano.close();
-  transporte.fechar();
+  human.close();
+  transport.close();
   await bot.stop();
   await new Promise((r) => setTimeout(r, 100));
-  await sinalizar.catch(() => undefined);
-  await servidor.close();
-  rmSync(pasta, { recursive: true, force: true });
+  await signalLoop.catch(() => undefined);
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
 }
 
-const passou = verificacoes.filter(Boolean).length;
-console.log(`\nVídeo: ${passou}/${verificacoes.length} verificações passaram`);
-process.exit(passou === verificacoes.length ? 0 : 1);
+const passed = checks.filter(Boolean).length;
+console.log(`\nVideo: ${passed}/${checks.length} checks passed`);
+process.exit(passed === checks.length ? 0 : 1);
