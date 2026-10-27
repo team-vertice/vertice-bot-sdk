@@ -1,6 +1,6 @@
 {
   "name": "@openvertice/bot-sdk",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "SDK to write Vértice bots: gateway, messages and voice (WebRTC)",
   "type": "module",
   "main": "./dist/src/index.js",
@@ -47,7 +47,7 @@
     "url": "https://github.com/Vortex-SA/vertice-bot-sdk/issues"
   },
   "author": "OpenVertice",
-  "license": "UNLICENSED",
+  "license": "NON-COMMERCIAL SOFTWARE LICENSE",
   "publishConfig": {
     "access": "public"
   },
