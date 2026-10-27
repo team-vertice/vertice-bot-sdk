@@ -1,18 +1,18 @@
 // What the bot plays: a pure tone, with no file and no dependency.
 //
-// The source comes from the transport (`RTCAudioSource` in wrtc): it receives
-// 10 ms blocks — 480 samples at 48 kHz, the only frame size wrtc accepts. This
-// is the shortest possible "real audio" example; reading a file is just feeding
-// the same source from somewhere else.
-import type { FonteDeAudio } from "./voz.js";
+// The source comes from the transport (`OpusScript` in this SDK): it receives
+// 10 ms blocks — 480 samples at 48 kHz, the only frame size the transport
+// accepts. This is the shortest possible "real audio" example; reading a file
+// is just feeding the same source from somewhere else.
+import type { AudioSource } from "./voice.js";
 
-/** Audio source that accepts raw PCM blocks (the shape `RTCAudioSource` has). */
-interface FonteComDados extends FonteDeAudio {
+/** Audio source that accepts raw PCM blocks (the shape this transport has). */
+interface SourceWithPcm extends AudioSource {
   /** Pushes one PCM block into the source. */
-  onData(dados: {
+  onData(data: {
     /** Interleaved signed 16-bit samples. */
     samples: Int16Array;
-    /** Sample rate in Hz (48 kHz for wrtc). */
+    /** Sample rate in Hz (48 kHz for the bot). */
     sampleRate: number;
     /** Bits per sample (16). */
     bitsPerSample: number;
@@ -23,15 +23,15 @@ interface FonteComDados extends FonteDeAudio {
   }): void;
 }
 
-/** Everything `tocarTom` needs in order to publish a sine wave. */
-export interface OpcoesDoTom {
-  /** The transport source (`transporte.criarFonteDeAudio()`). */
-  fonte: FonteDeAudio;
+/** Everything `playTone` needs in order to publish a sine wave. */
+export interface ToneOptions {
+  /** The transport source (`transport.createAudioSource()`). */
+  source: AudioSource;
   /** Frequency in Hz. 440 is concert A. */
-  frequencia?: number;
+  frequency?: number;
   /** 0…1. Anything above 0.5 starts to clip and distort. */
   amplitude?: number;
-  /** 48 kHz: wrtc requires blocks of 480 samples. */
+  /** 48 kHz: the voice transport expects blocks of 480 samples. */
   sampleRate?: number;
 }
 
@@ -47,38 +47,38 @@ export interface OpcoesDoTom {
  *
  * @example
  * ```ts
- * const fonte = transporte.criarFonteDeAudio();
- * const parar = tocarTom({ fonte, frequencia: 440, amplitude: 0.15 });
+ * const source = transport.createAudioSource();
+ * const stop = playTone({ source, frequency: 440, amplitude: 0.15 });
  * // …later, on shutdown:
- * parar();
+ * stop();
  * ```
  */
-export function tocarTom({
-  fonte,
-  frequencia = 440,
+export function playTone({
+  source,
+  frequency = 440,
   amplitude = 0.2,
   sampleRate = 48_000,
-}: OpcoesDoTom): () => void {
-  const comDados = fonte as FonteComDados;
-  // 10 ms per block: it is the frame size of wrtc's RTCAudioSource.
-  const quadros = Math.round(sampleRate / 100);
-  const passo = (2 * Math.PI * frequencia) / sampleRate;
-  const limite = Math.max(0, Math.min(1, amplitude)) * 0x7fff;
-  let fase = 0;
+}: ToneOptions): () => void {
+  const withPcm = source as SourceWithPcm;
+  // 10 ms per block: it is the frame size of this transport's OpusPacketizer.
+  const frames = Math.round(sampleRate / 100);
+  const step = (2 * Math.PI * frequency) / sampleRate;
+  const limit = Math.max(0, Math.min(1, amplitude)) * 0x7fff;
+  let phase = 0;
 
   const timer = setInterval(() => {
-    const amostras = new Int16Array(quadros);
-    for (let i = 0; i < quadros; i += 1) {
-      amostras[i] = Math.round(Math.sin(fase) * limite);
-      fase += passo;
-      if (fase > 2 * Math.PI) fase -= 2 * Math.PI;
+    const samples = new Int16Array(frames);
+    for (let i = 0; i < frames; i += 1) {
+      samples[i] = Math.round(Math.sin(phase) * limit);
+      phase += step;
+      if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
     }
-    comDados.onData({
-      samples: amostras,
+    withPcm.onData({
+      samples,
       sampleRate,
       bitsPerSample: 16,
       channelCount: 1,
-      numberOfFrames: quadros,
+      numberOfFrames: frames,
     });
   }, 10);
   // Without `unref` the process would not exit while the tone plays — and the
