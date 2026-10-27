@@ -1,40 +1,47 @@
 # `@openvertice/bot-sdk`
 
-Escreva um bot para o Vértice: ele entra num canal de texto, responde a
-comandos e — quando você quiser — entra na sala de voz como mais um par da
-malha, publicando áudio de verdade.
+Write a bot for Vértice: it joins a text channel, answers commands and — when
+you want it to — joins the voice room as one more peer in the mesh, publishing
+real audio.
 
-O contrato do servidor (versão `2026-10`) vive em `server/bots/README.md`, no
-repositório do Vértice. Este pacote é um cliente desse contrato, não uma segunda
-verdade: se os dois discordarem, o servidor está certo.
+The server contract (version `2026-10`) lives in `server/bots/README.md`, in the
+Vértice repository. This package is a client of that contract, not a second
+source of truth: if the two disagree, the server is right.
 
-## Instalar
+> Field names that come from the server JSON (`nome`, `sala`, `autor`, `texto`,
+> `canais`, `comandos`, …) are kept exactly as the server sends them — they are
+> part of the wire contract. Everything else (this SDK's API, types, options and
+> helpers) is in English.
+
+## Install
 
 ```bash
-npm i @openvertice/bot-sdk                  # texto
-npm i @openvertice/bot-sdk @roamhq/wrtc     # texto + voz
+npm i @openvertice/bot-sdk
 ```
 
-Node **22 ou mais novo**. Para texto, o SDK não tem dependência nenhuma: usa o
-`WebSocket` e o `fetch` do próprio Node. `@roamhq/wrtc` é opcional e só é
-carregado quando alguém usa voz (no Node 24 ele vem com binário pronto —
-verificado: ABI 137, sem compilar nada).
+Node **22 or newer**. Text uses only Node's own `WebSocket` and `fetch`. Voice
+adds three pure-JavaScript packages, installed automatically: `werift` (peer
+connection, RTP/RTCP), `opusscript` (Opus encoder) and `@stacksjs/ts-webp`
+(VP8 frames for video). Nothing native is compiled or downloaded, and a
+text-only bot never loads the WebRTC stack: `werift` is imported only when
+`createWeriftTransport()` runs.
 
-## Criar o bot
+## Create the bot
 
-1. Abra o painel administrativo (`VERTICE_ADMIN_PORT` + `VERTICE_ADMIN_SENHA`).
-2. Aba **Bots** → dê um nome, marque os canais de texto (com `escutar`/`falar`)
-   e os de voz.
-3. Copie o token `vtb_…` **na hora**: ele aparece uma única vez.
-4. Guarde no `.env` da raiz do pacote (`cp .env.example .env`) — os exemplos
-   leem de lá. Rodar `npm run eco` com o token só no arquivo funciona.
+1. Open the admin panel (`VERTICE_ADMIN_PORT` + `VERTICE_ADMIN_SENHA`).
+2. **Bots** tab → give it a name, tick the text channels (with `escutar`/`falar`)
+   and the voice ones.
+3. Copy the `vtb_…` token **right away**: it is shown only once.
+4. Keep it in the `.env` at the package root (`cp .env.example .env`) — the
+   examples read from there. Running `npm run eco` with the token only in the
+   file works.
 
-Se você não quer manter um processo rodando, o painel também gera um **webhook**
-(`POST /api/bots/webhook/<segredo>?canal=CODE`, corpo = texto): serve para
-publicar em nome do bot a partir de outro sistema. É credencial separada do
-token.
+If you do not want to keep a process running, the panel also generates a
+**webhook** (`POST /api/bots/webhook/<secret>?canal=CODE`, body = text): it is
+meant to post on the bot's behalf from another system. It is a credential
+separate from the token.
 
-## Texto
+## Text
 
 ```ts
 import { Bot } from "@openvertice/bot-sdk";
@@ -46,198 +53,219 @@ const bot = new Bot({
 });
 
 bot.on("message.created", (m) => {
-  if (m.autorBot) return; // sem isso o bot conversa consigo mesmo
+  if (m.autorBot) return; // without this the bot talks to itself
   console.log(`${m.autor}: ${m.texto}`);
 });
 
-bot.command("ping", { descricao: "responde pong" }, async ({ responder }) => {
-  await responder("pong");
+bot.command("ping", { descricao: "answers pong" }, async ({ reply }) => {
+  await reply("pong");
 });
 
 await bot.start();
 ```
 
-- `bot.on(evento, fn)` — `ready`, `message.created`, `message.deleted`,
+- `bot.on(event, fn)` — `ready`, `message.created`, `message.deleted`,
   `mention`, `voice.joined`, `voice.left`, `voice.signal`,
-  `voice.peer.joined`, `voice.peer.left`, `error`.
-- `bot.command(nome, fn)` / `bot.command(nome, { descricao, canais }, fn)` — o
-  prefixo (`!`) é do canal, não do comando. O bot **não** executa os próprios
-  comandos.
-- Os comandos registrados são anunciados no `identify`: o cliente completa
-  `!to` → `!tocar` no compositor, com a descrição ao lado. Registrar depois de
-  `start()` também aparece — sem reconectar (`bot.comandos` é a lista viva).
-- `await bot.enviar("MURAL", "oi")` — devolve o item criado (id, horário).
-- `await bot.enviarVoz("MURAL", wav)` — manda áudio como **mensagem de voz**;
-  `enviarArquivo(canal, bytes, { nome, mime })` faz o mesmo como anexo comum.
-- `await bot.historico("MURAL", antesDe?)` e `bot.apagar("MURAL", id)`.
-- `bot.agir(tipo, dados)` — ação crua no gateway (a voz usa por baixo).
+  `voice.peer.joined`, `voice.peer.left`, `interaction.created`, `error`.
+- `bot.command(name, fn)` / `bot.command(name, { descricao, channels }, fn)` — the
+  prefix (`!`) belongs to the channel, not to the command. The bot **does not**
+  run its own commands. (`descricao` keeps its name: it is the key the server
+  expects when the command is announced.)
+- Registered commands are announced on `identify`: the client autocompletes
+  `!to` → `!tocar` in the composer, with the description next to it. Registering
+  after `start()` shows up too — without reconnecting (`bot.commands` is the live
+  list).
+- `await bot.send("MURAL", "hi")` — returns the created item (id, timestamp).
+- `await bot.sendVoice("MURAL", wav)` — posts audio as a **voice message**;
+  `sendFile(channel, bytes, { name, mime })` does the same as a regular
+  attachment.
+- `await bot.history("MURAL", before?)` and `bot.delete("MURAL", id)`.
+- `bot.act(type, data)` — raw gateway action (voice uses it underneath).
 
-O SDK cuida do que ninguém quer escrever duas vezes: troca o token por sessão,
-renova antes de vencer, manda batimento, retoma com `resume` e reconecta com
-espera crescente. Falhas transitórias — servidor fora, rede caindo, sessão que
-não pôde ser renovada — são tentadas **indefinidamente** (espera de 1 s até
-30 s); desistir só acontece nos casos definitivos abaixo. Token girado, bot
-desativado ou outra conexão assumindo o mesmo bot **não** reconectam:
-`bot.estado` vira `recusado` e o erro fica em `bot.ultimoErro`.
+The SDK takes care of what nobody wants to write twice: it exchanges the token
+for a session, renews it before it expires, sends heartbeats, resumes with
+`resume` and reconnects with growing backoff. Transient failures — server down,
+network dropping, a session that could not be renewed — are retried
+**indefinitely** (waiting from 1 s up to 30 s); giving up only happens in the
+definitive cases below. A rotated token, a disabled bot or another connection
+taking over the same bot **do not** reconnect: `bot.state` becomes `refused` and
+the error is kept in `bot.lastError`.
 
-## Mensagem de voz (áudio no chat)
+## Voice message (audio in the chat)
 
 ```ts
-import { Bot, wavDeTom } from "@openvertice/bot-sdk";
+import { Bot, toneWav } from "@openvertice/bot-sdk";
 
-const wav = wavDeTom({ segundos: 1, frequencia: 440 }); // Uint8Array PCM 16 bits
-const mensagem = await bot.enviarVoz("MURAL", wav, { nome: "recado.wav" });
-mensagem.tipo;            // "voz"
-mensagem.arquivo?.url;    // /chat/arquivos/<id>?exp=…&sig=… (pronta para <audio>)
+const wav = toneWav({ seconds: 1, frequency: 440 }); // Uint8Array, 16-bit PCM
+const message = await bot.sendVoice("MURAL", wav, { name: "recado.wav" });
+message.tipo; // "voz"
+message.arquivo?.url; // /chat/arquivos/<id>?exp=…&sig=… (ready for <audio>)
 ```
 
-O corpo vai cru, com o tipo no cabeçalho — não há multipart. Para um arquivo
-que não seja voz, use `enviarArquivo` (sem `X-Vertice-Tipo`). O limite é o do
-chat (`VERTICE_CHAT_MAX_MB`) e a rajada de 30 mensagens por minuto vale igual.
+The body goes raw, with the type in the header — there is no multipart. For a
+file that is not voice, use `sendFile` (without `X-Vertice-Tipo`). The limit is
+the chat's (`VERTICE_CHAT_MAX_MB`) and the burst of 30 messages per minute
+applies just the same.
 
-## Ser chamado com `@`
+## Being called with `@`
 
 ```ts
 bot.on("mention", async (m) => {
   if (m.autorBot) return;
-  await bot.enviar(m.sala!, `oi, ${m.autor}!`);
+  await bot.send(m.sala!, `hi, ${m.autor}!`);
 });
 ```
 
-`mention` chega quando alguém escreve `@login` ou `@nome de exibição` (sem
-caixa nem acento) e o bot tem o canal com `escutar`. Ele **atravessa o prefixo**
-do canal — é o que deixa chamar o bot numa sala de comandos (`!`) sem que ele
-leia a conversa toda. Em canal sem prefixo, `mention` vem junto com
-`message.created` (mesmo `id`): trate como aviso, não como segunda mensagem.
+`mention` arrives when someone writes `@login` or `@display name` (case- and
+accent-insensitive) and the bot has the channel with `escutar`. It **crosses the
+channel prefix** — that is what lets you call the bot in a command room (`!`)
+without it reading the whole conversation. In a channel without a prefix,
+`mention` comes together with `message.created` (same `id`): treat it as a
+notice, not as a second message.
 
-## Onde o autor está na voz (`autorVoz`)
+## Where the author is in voice (`autorVoz`)
 
-`message.created` e `mention` trazem **`autorVoz`**: a sala de voz em que quem
-escreveu está naquele instante (`null` = fora da voz). É um retrato do evento — o
-histórico não tem esse campo.
+`message.created` and `mention` carry **`autorVoz`**: the voice room the writer
+is in at that instant (`null` = not in voice). It is a snapshot of the event —
+the history has no such field.
 
 ```ts
-bot.command("tocar", async ({ mensagem, responder }) => {
-  const sala = mensagem.autorVoz?.code ?? "PATIO"; // já sei onde a pessoa está
-  await voz.entrar(sala);
-  await responder(`no ar em ${sala}`);
+bot.command("tocar", async ({ message, reply }) => {
+  const room = message.autorVoz?.code ?? "PATIO"; // I already know where the person is
+  await voice.join(room);
+  await reply(`on air in ${room}`);
 });
 ```
 
-Com isso o clássico `!tocar` escrito de dentro de uma chamada não precisa de
-pergunta nem de código de sala: o bot entra direto na sala de quem pediu.
+With that, the classic `!tocar` typed from inside a call needs neither a question
+nor a room code: the bot joins the room of whoever asked.
 
-## Voz
+## Voice
 
 ```ts
-import { Bot, Voz, criarTransporteWrtc, tocarTom } from "@openvertice/bot-sdk";
+import {
+  Bot,
+  Voice,
+  createWeriftTransport,
+  playTone,
+} from "@openvertice/bot-sdk";
 
 const bot = new Bot({ token, intents: ["MESSAGES"] });
 await bot.start();
 
-const transporte = await criarTransporteWrtc();
-// A track sai da fonte que você alimenta; sem `track` a `Voz` cria outra fonte
-// e o bot publica silêncio.
-const fonte = transporte.criarFonteDeAudio();
-const voz = new Voz(bot, { transporte, track: fonte.createTrack() });
-const parar = tocarTom({ fonte, frequencia: 440 });
+const transport = await createWeriftTransport();
+// The track comes from the source you feed; without `track` the `Voice` creates
+// another source and the bot publishes silence.
+const source = transport.createAudioSource();
+const voice = new Voice(bot, { transport, track: source.createTrack() });
+const stop = playTone({ source, frequency: 440 });
 
-await voz.entrar("PATIO");   // resolve no `voice.joined`
-voz.sair();
-parar();
+await voice.join("PATIO"); // resolves on `voice.joined`
+voice.leave();
+stop();
 ```
 
-O bot entra **só quando pede** — `start()` nunca entra na voz. O layout dos
-transceivers é o mesmo dos clientes (`audio[0]` = microfone, `audio[1]` = som da
-transmissão, `video[0]` = tela) e a oferta cruzada é resolvida pelo id, como nos
-dois lados. **O bot não recebe mídia:** ele negocia `audio[0]` como `sendonly` e
-as outras m-lines como `inactive`, então o áudio e a tela das pessoas não chegam
-nele — `aoReceberTrack` existe por compatibilidade e não é chamado.
+The bot joins **only when asked** — `start()` never joins voice. The transceiver
+layout is the same as the clients' (`audio[0]` = microphone, `audio[1]` =
+broadcast sound, `video[0]` = screen) and a crossed offer is settled by the id,
+as on both sides. **The bot receives no media:** it negotiates `audio[0]` as
+`sendonly` and the other m-lines as `inactive`, so people's audio and screen
+never reach it — `onTrackReceived` exists for compatibility and is not called.
 
-`@roamhq/wrtc` exige blocos de **480 amostras** em 48 kHz (10 ms) no
-`RTCAudioSource` — é o que `tocarTom` faz; lendo arquivo, respeite o mesmo
-tamanho.
+The voice transport takes blocks of **480 samples** at 48 kHz (10 ms) — that is
+what `playTone` feeds; when reading a file, respect the same size.
 
-**Sala privada não é problema seu.** O bot não é limitado pelas regras das salas
-(`@all: negar`, exceção de conta, grupo herdado, senha): quem manda no que ele
-alcança é o **token** — a lista de canais do painel. E ela vale na hora: se
-`canaisVoz` mudar com o bot tocando, chega `voice.left` com `motivo: "acesso"`;
-se um canal de texto sair da lista, param de chegar eventos dele. Com
-`motivo: "pedido"` é a saída que você pediu em `voz.sair()`.
+**A private room is not your problem.** The bot is not bound by the room rules
+(`@all: deny`, account exception, inherited group, password): what governs what
+it reaches is the **token** — the channel list in the panel. And it applies
+immediately: if `canaisVoz` changes while the bot is playing, `voice.left`
+arrives with `motivo: "acesso"`; if a text channel leaves the list, its events
+stop arriving. With `motivo: "pedido"` it is the exit you asked for in
+`voice.leave()`.
 
-## Vídeo
+## Video
 
-O bot publica vídeo na `video[0]` — a mesma m-line que os clientes usam para a
-tela. Não precisa de nada novo no servidor: a mídia é WebRTC de par a par.
+The bot publishes video on `video[0]` — the same m-line the clients use for the
+screen. Nothing new is needed on the server: the media is peer-to-peer WebRTC.
 
 ```ts
-const transporte = await criarTransporteWrtc();
-const voz = new Voz(bot, { transporte });
+const transport = await createWeriftTransport();
+const voice = new Voice(bot, { transport });
 await bot.start();
-await voz.entrar("CINEMA");
+await voice.join("CINEMA");
 
-const fonte = voz.fonteDeVideo;              // wrtc: RTCVideoSource
-const track = fonte.createTrack();
+const source = voice.videoSource; // transport: VideoSource
+const track = source.createTrack();
 
-// Quadro I420: Y (largura × altura) + U e V (um quarto cada) = 1,5 byte/pixel.
-const largura = 320, altura = 180;
-const quadro = new Uint8ClampedArray(largura * altura * 1.5);
-quadro.fill(120);
-fonte.onFrame?.({ width: largura, height: altura, data: quadro });
+// I420 frame: Y (width × height) + U and V (a quarter each) = 1.5 bytes/pixel.
+const width = 320,
+  height = 180;
+const frame = new Uint8ClampedArray(width * height * 1.5);
+frame.fill(120);
+source.onFrame?.({ width, height, data: frame });
 
-await voz.transmitir(track);   // entra no ar (anuncia a presença também)
-await voz.transmitir(null);    // sai do ar; a m-line fica `recvonly`
+await voice.publish(track); // goes on air (announces presence too)
+await voice.publish(null); // goes off air; the m-line becomes `inactive`
 ```
 
-O que você precisa saber:
+What you need to know:
 
-- `transmitir(track)` troca a track da m-line de vídeo e **renegocia** com cada
-  par; com `null`, a m-line vira `recvonly` e para de mandar imagem. Voltar é só
-  chamar de novo — é o teste `testes/video.mjs` (quadros chegando, parando e
-  voltando).
-- A **presença** vai junto: `transmitir` manda `voz.presenca { transmitindo }`.
-  Ela é obrigatória, não é enfeite: o cliente só monta o painel de vídeo quando
-  a presença diz que a pessoa está transmitindo (a track sozinha não basta).
-- `voz.video` diz o que está publicado (`null` = fora do ar) e `trackDeVideo`
-  nas opções publica desde a primeira oferta, sem precisar renegociar.
-- `fonteDeVideo` exige um transporte com vídeo (`criarTransporteWrtc()`); com um
-  transporte só de áudio, o getter lança um erro explicando.
-- O bot **não** recebe a tela de ninguém: `video[0]` é `sendonly`/`inactive`, e o
-  cliente recusa enviar mídia para bot. Para ver o que ele transmite, o outro
-  lado é uma pessoa (o `testes/video.mjs` usa um peer tipo navegador).
-- **Áudio junto:** a `Voz` publica a track de `track` em `audio[0]` e o vídeo em
-  `video[0]`; é só alimentar a fonte de áudio (PCM de 48 kHz em blocos de 480
-  amostras) e chamar `transmitir`. O exemplo `tv` faz os dois: barras coloridas
-  na tela e um bipe de 120 ms por segundo no áudio — se o bipe para, o áudio
-  parou.
+- `publish(track)` swaps the video m-line track and **renegotiates** with every
+  peer; with `null`, the m-line becomes `inactive` and stops sending picture.
+  Coming back is just calling it again — that is the `testes/video.mjs` test
+  (frames arriving, stopping and coming back).
+- **Presence** goes with it: `publish` sends `voz.presenca { transmitindo }`.
+  It is mandatory, not decoration: the client only builds the video panel when
+  presence says the person is broadcasting (the track alone is not enough).
+- `voice.video` tells what is published (`null` = off air) and `videoTrack` in
+  the options publishes from the very first offer, with no renegotiation.
+- `voice.videoSource` is a `VideoSource` on the `Voice` instance; it throws an
+  explanatory error when the transport has no video support (`createWeriftTransport`
+  includes video).
+- `werift` has no video encoder, so the transport converts the I420 frame to
+  RGBA and compresses a lossy WebP keyframe with `@stacksjs/ts-webp`; the `VP8 `
+  chunk inside it is a complete VP8 keyframe and goes out as VP8 RTP. It is pure
+  TypeScript — no ffmpeg or native codec is involved.
+- The bot does **not** receive anyone's screen: `video[0]` is
+  `sendonly`/`inactive`, and the client refuses to send media to a bot. To see
+  what it broadcasts, the other side is a person (`testes/video.mjs` uses a
+  browser-like peer).
+- **Audio together:** `Voice` publishes the `track` on `audio[0]` and the video
+  on `video[0]`; just feed the audio source (48 kHz PCM in blocks of 480
+  samples) and call `publish`. The `tv` example does both: colour bars on screen
+  and a 120 ms beep per second on audio — if the beep stops, audio stopped.
 
-Custo: a malha manda o vídeo **uma vez por par** (sem SFU nem simulcast). Para
-uma sala cheia, prefira resolução baixa e poucos quadros por segundo.
+Cost: the mesh sends the video **once per peer** (no SFU, no simulcast). For a
+full room, prefer low resolution and few frames per second.
 
-O exemplo `exemplos/tv.ts` (`npm run tv`) já é um gerador de padrão de teste:
-entra na sala de `VERTICE_CANAL` na partida (é onde o card com os botões
-aparece) e publica, pelo `!tv [SALA]` ou pelo botão **Transmitir**, as barras
-coloridas com uma barra branca atravessando o quadro **e um bipe de 120 ms por
-segundo** no áudio. No card, `Transmitir`/`Parar` (`tv.ligar`/`tv.parar`)
-controlam imagem e som e `Sair` (`tv.sair`) deixa a voz; a lista muda sozinha
-conforme o estado. Os mesmos comandos valem no texto: `!parar` tira imagem e som
-do ar sem deixar a sala, `!sair` encerra a voz e `!quadros` mostra quantos
-quadros já foram gerados. Tamanho e taxa saem de `VERTICE_VIDEO_LARGURA`,
-`VERTICE_VIDEO_ALTURA` e `VERTICE_VIDEO_FPS` (padrão 320×180 a 10 q/s); a
-frequência do bipe vem de `VERTICE_TOM` (padrão 1000 Hz).
+The `exemplos/tv.ts` example (`npm run tv`) already is a test-pattern generator:
+it joins `VERTICE_CHANNEL` on startup (where the card with the buttons shows up)
+and publishes, through `!tv [ROOM]` or the **Transmitir** button, the colour
+bars with a white bar crossing the frame **and a 120 ms beep per second** on the
+audio. On the card, `Transmitir`/`Parar` (`tv.ligar`/`tv.parar`) control picture
+and sound and `Sair` (`tv.sair`) leaves voice; the list changes by itself as the
+state changes. The same commands work in text: `!parar` takes picture and sound
+off the air without leaving the room, `!sair` ends voice and `!quadros` shows how
+many frames were generated. Size and rate come from `VERTICE_VIDEO_WIDTH`,
+`VERTICE_VIDEO_HEIGHT` and `VERTICE_VIDEO_FPS` (default 320×180 at 10 fps); the
+beep frequency comes from `VERTICE_VOICE_TONE` (default 1000 Hz).
 
-## Botões no card do bot
+## Buttons on the bot card
 
-O bot pode pôr botões embaixo do próprio nome, no palco de voz. Eles são
-anunciados no `identify` e podem ser trocados a qualquer momento:
+The bot can put buttons under its own name, on the voice stage. They are
+announced on `identify` and may be swapped at any time:
 
 ```ts
 const bot = new Bot({
   token,
-  botoes: [
-    { action: "tocar", Icone: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', actionText: "Tocar" },
+  buttons: [
     {
-      texto: "[a1] texto exemplo que vai dentro [a2] de um pop [a3]",
+      action: "tocar",
+      Icone: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+      actionText: "Tocar",
+    },
+    {
+      texto: "[a1] example text that goes inside [a2] a popup [a3]",
       actions: {
         a1: { action: "pedir", Icone: "<svg…>", actionText: "Pedir" },
         a2: { action: "fechar", actionText: "Fechar" },
@@ -248,113 +276,115 @@ const bot = new Bot({
 });
 
 bot.on("interaction.created", ({ action, autor, sala, texto, autorVoz }) => {
-  console.log(`${autor} clicou em ${action} na sala ${sala}`, texto, autorVoz);
+  console.log(`${autor} clicked ${action} in room ${sala}`, texto, autorVoz);
 });
 
-// Depois, sem reconectar (a sala recebe `peer-updated` na hora):
-bot.botoes([{ action: "pular", Icone: "<svg…>", actionText: "Pular" }]);
+// Later, without reconnecting (the room gets `peer-updated` right away):
+bot.buttons([{ action: "pular", Icone: "<svg…>", actionText: "Pular" }]);
 ```
 
-Dois formatos, no mesmo array:
+Two formats, in the same array:
 
-- **ícone** (`{ action, Icone, actionText?, styles? }`): aparece redondo na linha
-  da base do card; o clique dispara a `action` direto.
-- **texto** (`{ texto, actions }`): o card mostra o texto com cada `[chave]`
-  identificada pelo rótulo; o clique abre um **popup** com o mesmo texto, agora
-  com cada `[chave]` trocada pelo botão daquela chave — e é ali que a ação é
-  disparada. Cada chave tem a sua própria ação.
+- **icon** (`{ action, Icone, actionText?, styles? }`): shows up as a round button
+  on the bottom row of the card; the click fires the `action` directly.
+- **text** (`{ texto, actions }`): the card shows the text with every `[key]`
+  identified by the label; the click opens a **popup** with the same text, now
+  with every `[key]` swapped for the button of that key — and that is where the
+  action fires. Each key has its own action.
 
-O item de texto também aceita `Icone` e `label`: eles trocam **o que aparece no
-card** (só ícone, só rótulo, ou os dois) — o popup continua sendo o `texto`
-completo com os botões. Sem nenhum dos dois, o card mostra o próprio texto.
+The text item also accepts `Icone` and `label`: they replace **what appears on
+the card** (icon only, label only, or both) — the popup keeps being the full
+`texto` with the buttons. With neither, the card shows the text itself.
 
-A chave da marca casa **sem caixa, sem acento e sem espaço sobrando**
-(`[Abrir Música]` = chave `abrir musica`), e duas chaves podem apontar para a
-mesma `action`.
+A marker key matches **case-insensitively, accent-insensitively and with no
+leftover spaces** (`[Abrir Música]` = key `abrir musica`), and two keys may point
+to the same `action`.
 
-Regras (aplicadas pelo servidor, `limparBotoes`): até 6 botões, `action` única no
-bot inteiro (`[a-z0-9_.-]`, 32) — inclusive entre as chaves de `actions`, porque
-é a `action` que identifica o botão no clique — `texto` até **5000** caracteres
-(quebras de linha preservadas) com no máximo 3 chaves válidas, `actions` até 6 entradas, e cada ação precisa mostrar algo
-(ícone ou `actionText`). `styles` aceita objeto (`{ background: "#111" }`) ou
-string (`"background:#111;color:#fff;border-radius:999px"`) e passa por uma
-allowlist (cores, borda, raio, fonte, padding, gap, opacidade); o SVG é
-sanitizado no cliente antes de virar DOM, então `<script>`, `on*=` e `href`
-externo não passam.
+Rules (enforced by the server, `limparBotoes`): up to 6 buttons, `action` unique
+across the whole bot (`[a-z0-9_.-]`, 32) — including across the keys of
+`actions`, because the `action` is what identifies the button on click — `texto`
+up to **5000** characters (line breaks preserved) with at most 3 valid keys,
+`actions` up to 6 entries, and each action must display something (icon or
+`actionText`). `styles` accepts an object (`{ background: "#111" }`) or a string
+(`"background:#111;color:#fff;border-radius:999px"`) and goes through an
+allowlist (colours, border, radius, font, padding, gap, opacity); the SVG is
+sanitised on the client before becoming DOM, so `<script>`, `on*=` and external
+`href` do not pass.
 
-O exemplo `exemplos/tv.ts` usa a feature: o card traz `tv.ligar`, `tv.parar` e
-`tv.sair`, e `bot.botoes()` é chamado a cada mudança de estado (no ar, fora do
-ar, fora da sala) para a lista acompanhar. Como o card só existe no palco de
-voz, a tv entra em `VERTICE_CANAL` na partida.
+The `exemplos/tv.ts` example uses the feature: the card carries `tv.ligar`,
+`tv.parar` and `tv.sair`, and `bot.buttons()` is called on every state change
+(on air, off air, out of the room) so the list follows along. Because the card
+only exists on the voice stage, the tv joins `VERTICE_CHANNEL` on startup.
 
-## Exemplos
+## Examples
 
 ```bash
 npm run build
-cp .env.example .env        # e edite o VERTICE_BOT_TOKEN
-npm run eco                 # repete e responde !ping
-npm run radio               # !entrar toca um tom na voz
-npm run recado              # !recado manda áudio no chat
-npm run tv                  # !tv publica padrão de vídeo + bipe de áudio na voz
+cp .env.example .env        # and edit VERTICE_BOT_TOKEN
+npm run eco                 # repeats and answers !ping
+npm run radio               # !entrar plays a tone in voice
+npm run recado              # !recado posts audio in the chat
+npm run tv                  # !tv publishes a video pattern + audio beep in voice
 ```
 
-Os exemplos carregam o `.env` da raiz do pacote na partida (com o leitor nativo
-do Node — nada de `dotenv`). Variável do ambiente ganha do arquivo, então
-`VERTICE_BOT_TOKEN=vtb_… npm run eco` também funciona — e é o que vale se você
-rodar `node dist/exemplos/eco.js` de outro diretório.
+The examples load the `.env` from the package root on startup (with Node's
+native reader — no `dotenv`). An environment variable wins over the file, so
+`VERTICE_BOT_TOKEN=vtb_… npm run eco` also works — and that is what counts if you
+run `node dist/exemplos/eco.js` from another directory.
 
-## Testes
+## Tests
 
-A reconexão do gateway tem teste próprio, **sem servidor** (usa um `WebSocket`
-falso e o `dist/` compilado):
+The gateway reconnection has its own test, **without a server** (it uses a fake
+`WebSocket` and the compiled `dist/`):
 
 ```bash
-npm run build && node testes/gateway-reconexao.mjs   # backoff, recusa, queda e fechar()
+npm run build && node testes/gateway-reconexao.mjs   # backoff, refusal, drop and close()
 ```
 
-Os testes de fumaça sobem o servidor de verdade (precisa do repositório do
-Vértice ao lado):
+The smoke tests bring up the real server (they need the Vértice repository next
+to this one):
 
 ```bash
-node testes/fumaca.mjs        # dois bots: comando, histórico, apagar, voz no chat, menção
-node testes/curinga.mjs       # curinga `*`: comando em sala de texto criada depois do start()
-node testes/voz.mjs           # dois bots na voz: mesh fechada e `autorVoz` no evento
-node testes/voz-cliente.mjs   # bot ↔ cliente do navegador: SDP nos dois nomes e áudio
-node testes/video.mjs         # vídeo: quadros chegando no par, parando e voltando
-node testes/botoes.mjs        # botões no card: card na sala, clique vira interaction.created
-# (o fumaca.mjs também manda um recado de voz e baixa o áudio de volta)
+node testes/fumaca.mjs        # two bots: command, history, delete, voice in the chat, mention
+node testes/curinga.mjs       # wildcard `*`: command in a text room created after start()
+node testes/voz.mjs           # two bots in voice: mesh closed and `autorVoz` on the event
+node testes/voz-cliente.mjs   # bot ↔ browser client: SDP under both names and audio
+node testes/video.mjs         # video: frames arriving at the peer, stopping and coming back
+node testes/botoes.mjs        # card buttons: card in the room, click becomes interaction.created
+# (fumaca.mjs also sends a voice note and downloads the audio back)
 ```
 
-Os testes acham o servidor no checkout irmão (`../discord2`); noutro layout,
-exporte `VERTICE_SERVIDOR=/caminho/do/vertice` antes de rodar.
+The tests find the server in the sibling checkout (`../discord2`); in another
+layout, export `VERTICE_SERVIDOR=/path/to/vertice` before running them.
 
-## Curinga: todos os canais de um tipo
+## Wildcard: every channel of a kind
 
-Se o painel liberar **todos os canais de texto** (ou de voz), a descoberta traz um
-item com `code: "*"`, e o SDK usa esse item para os canais que não estavam na
-lista (salas criadas depois). Nos comandos, o `code` do canal entregue ao handler
-já é o da sala de verdade — nunca `*`.
+If the panel grants **every text channel** (or voice channel), discovery brings
+an item with `code: "*"`, and the SDK uses that item for the channels that were
+not in the list (rooms created later). In commands, the channel `code` handed to
+the handler is already the real room's — never `*`.
 
-## Limites (do servidor, não do SDK)
+## Limits (from the server, not from the SDK)
 
-- 30 mensagens por minuto por bot; 1 sessão por minuto (o SDK só pede outra
-  quando a atual está para vencer).
-- O bot só vê os canais marcados no painel e, com prefixo, só o que começa por
-  ele.
-- Bot não é conta: não aparece na gestão de membros, não recebe cargo e não
-  apaga mensagem de outra pessoa.
+- 30 messages per minute per bot; 1 session per minute (the SDK only asks for
+  another when the current one is about to expire).
+- The bot only sees the channels ticked in the panel and, with a prefix, only
+  what starts with it.
+- A bot is not an account: it does not show up in member management, does not
+  receive roles and does not delete anyone else's message.
 
-## Publicar no npm
+## Publishing to npm
 
-O pacote vai para o escopo `@openvertice` como **público** (`publishConfig.access`):
+The package goes to the `@openvertice` scope as **public**
+(`publishConfig.access`):
 
 ```bash
-npm login                 # conta com acesso à org @openvertice
-npm run build             # o `prepack` também compila durante o publish
-npm pack --dry-run        # confere exatamente o que entra no tarball
-npm publish               # @openvertice/bot-sdk@<versão>
+npm login                 # account with access to the @openvertice org
+npm run build             # `prepack` also builds during publish
+npm pack --dry-run        # check exactly what goes into the tarball
+npm publish               # @openvertice/bot-sdk@<version>
 ```
 
-O tarball leva `dist/src` (JS + `.d.ts`), `src` (para os source maps) e este
-README. Testes, exemplos, `.env` e `node_modules` ficam de fora. Para publicar
-uma versão nova: `npm version patch|minor|major` e `npm publish`.
+The tarball carries `dist/src` (JS + `.d.ts`), `src` (for the source maps) and
+this README. Tests, examples, `.env` and `node_modules` stay out. To publish a
+new version: `npm version patch|minor|major` and `npm publish`.
