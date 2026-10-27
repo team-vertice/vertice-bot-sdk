@@ -7,86 +7,96 @@
 // Or put the variables in a `.env` at the package root (template: `.env.example`).
 // The panel must grant the channel under "voice channels" (Bots tab).
 import "./ambiente.js";
-import { Bot, Voz, criarTransporteWrtc, tocarTom } from "../src/index.js";
+import { Bot, Voice, createWeriftTransport, playTone } from "../src/index.js";
 
 const token = process.env.VERTICE_BOT_TOKEN;
 if (!token) {
   console.error(
-    "Falta VERTICE_BOT_TOKEN: defina no `.env` (raiz do pacote) ou no comando, " +
-      "ex.: VERTICE_BOT_TOKEN=vtb_… npm run radio — o `vtb_…` vem do painel, aba Bots.",
+    "Missing VERTICE_BOT_TOKEN: set it in `.env` (package root) or on the command, " +
+      "e.g. VERTICE_BOT_TOKEN=vtb_… npm run radio — the `vtb_…` comes from the panel, Bots tab.",
   );
   process.exit(1);
 }
 
-const CANAL = process.env.VERTICE_CANAL ?? "PATIO";
-const FREQUENCIA = Number(process.env.VERTICE_TOM ?? 440);
+const CHANNEL = process.env.VERTICE_CHANNEL ?? "PATIO";
+const FREQUENCY = Number(process.env.VERTICE_VOICE_TONE ?? 440);
 
 const bot = new Bot({
   token,
   baseUrl: process.env.VERTICE_URL ?? "http://localhost:8080",
   intents: ["MESSAGES"],
-  log: (linha) => console.log(`[${new Date().toISOString()}] ${linha}`),
+  log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
 });
 
-// `@roamhq/wrtc` is loaded only here: without voice, the bot never needs it.
-const transporte = await criarTransporteWrtc();
+// `werift` is loaded only here: without voice, the bot never imports it.
+const transport = await createWeriftTransport();
 // The source belongs to the transport; the tone feeds the source and the track
-// comes out of it. Without `track`, `Voz` creates **another** source and the bot
+// comes out of it. Without `track`, `Voice` creates **another** source and the bot
 // publishes silence: the track reaches the peer, but with no audio at all.
-const fonte = transporte.criarFonteDeAudio();
-const voz = new Voz(bot, {
-  transporte,
-  track: fonte.createTrack(),
-  log: (linha) => console.log(`[voz] ${linha}`),
+const source = transport.createAudioSource();
+const voice = new Voice(bot, {
+  transport,
+  track: source.createTrack(),
+  log: (line) => console.log(`[voice] ${line}`),
 });
-const pararTom = tocarTom({
-  fonte,
-  frequencia: FREQUENCIA,
+const stopTone = playTone({
+  source,
+  frequency: FREQUENCY,
   amplitude: 0.15,
 });
 
 /** Logs messages so the operator can see the channel while testing voice. */
-bot.on("message.created", (mensagem) => {
-  if (mensagem.autorBot) return;
-  console.log(`${mensagem.autor}: ${mensagem.texto ?? "(sem texto)"}`);
+bot.on("message.created", (message) => {
+  if (message.autorBot) return;
+  console.log(`${message.autor}: ${message.texto ?? "(no text)"}`);
 });
 
 /**
- * `!entrar` joins the voice room and starts publishing the tone. `!entrar SALA`
+ * `!entrar` joins the voice room and starts publishing the tone. `!entrar ROOM`
  * picks a room; without an argument it joins the room the caller is already in
- * (`autorVoz` comes in the message event), falling back to `VERTICE_CANAL`.
+ * (`autorVoz` comes in the message event), falling back to `VERTICE_CHANNEL`.
  */
-bot.command("entrar", { descricao: "entra na sala de voz e toca um tom" }, async ({ mensagem, args, responder }) => {
-  if (voz.canal) return void (await responder(`já estou em ${voz.canal}`));
-  const destino = args[0]?.toUpperCase() ?? mensagem.autorVoz?.code ?? CANAL;
-  try {
-    const entrada = await voz.entrar(destino);
-    await responder(
-      `no ar em ${entrada.nome} com ${entrada.peers.length} par(es)`,
-    );
-  } catch (erro) {
-    await responder(`não consegui entrar: ${erro instanceof Error ? erro.message : erro}`);
-  }
-});
+bot.command(
+  "entrar",
+  { descricao: "joins the voice room and plays a tone" },
+  async ({ message, args, reply }) => {
+    if (voice.channel) return void (await reply(`already in ${voice.channel}`));
+    const destination =
+      args[0]?.toUpperCase() ?? message.autorVoz?.code ?? CHANNEL;
+    try {
+      const entry = await voice.join(destination);
+      await reply(`on air in ${entry.nome} with ${entry.peers.length} peer(s)`);
+    } catch (error) {
+      await reply(
+        `could not join: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+  },
+);
 
 /** `!sair` leaves the voice room. */
-bot.command("sair", { descricao: "sai da sala de voz" }, async ({ responder }) => {
-  voz.sair();
-  await responder("saí da voz");
-});
+bot.command(
+  "sair",
+  { descricao: "leaves the voice room" },
+  async ({ reply }) => {
+    voice.leave();
+    await reply("left voice");
+  },
+);
 
 /** Logs peers as they join the room. */
-bot.on("voice.peer.joined", ({ nome }) => console.log(`entrou ${nome}`));
+bot.on("voice.peer.joined", ({ nome }) => console.log(`${nome} joined`));
 
 await bot.start();
-console.log(`conectado como @${bot.bot?.usuario}; use !entrar para ir ao ar`);
+console.log(`connected as @${bot.bot?.usuario}; use !entrar to go on air`);
 
 /** Stops the tone, leaves the room, closes the gateway and the transport. */
-const encerrar = async () => {
-  pararTom();
-  voz.sair();
+const shutdown = async () => {
+  stopTone();
+  voice.leave();
   await bot.stop();
-  transporte.fechar();
+  transport.close();
   process.exit(0);
 };
-for (const sinal of ["SIGINT", "SIGTERM"] as const) process.on(sinal, () => void encerrar());
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => void shutdown());
