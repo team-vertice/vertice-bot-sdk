@@ -1,4 +1,6 @@
-# `@openvertice/bot-sdk` [![Socket Badge](https://badge.socket.dev/npm/package/@openvertice/bot-sdk/0.4.1)](https://badge.socket.dev/npm/package/@openvertice/bot-sdk/0.4.1)
+# `@openvertice/bot-sdk` 
+
+[![Socket Badge](https://badge.socket.dev/npm/package/@openvertice/bot-sdk/0.4.1)](https://badge.socket.dev/npm/package/@openvertice/bot-sdk/0.4.1)
 
 Write a bot for Vértice: it joins a text channel, answers commands and — when
 you want it to — joins the voice room as one more peer in the mesh, publishing
