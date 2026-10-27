@@ -7,245 +7,244 @@
 //   2. a refused socket keeps retrying with growing backoff;
 //   3. a definitive code (4009) stops for good;
 //   4. a drop after `ready` opens a new connection and reaches `ready` again;
-//   5. `fechar()` wakes a `conectar()` sleeping in backoff and does not retry;
-//   6. `fechar()` during the handshake settles and does not open another socket.
+//   5. `close()` wakes a `connect()` sleeping in backoff and does not retry;
+//   6. `close()` during the handshake settles and does not open another socket.
 //
 //   npm run build && node testes/gateway-reconexao.mjs
 import assert from "node:assert/strict";
 import { Gateway } from "../dist/src/gateway.js";
 
-const espera = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** How the fake socket behaves on construction. */
-let modo = "falha";
+let mode = "failure";
 
-/** Stand-in for the browser/Node WebSocket, driven by `modo`. */
-class WebSocketFalso {
-  static instancias = [];
+/** Stand-in for the browser/Node WebSocket, driven by `mode`. */
+class FakeWebSocket {
+  static instances = [];
   readyState = 0;
-  enviados = [];
-  #ouvintes = new Map();
+  sent = [];
+  #listeners = new Map();
 
   constructor(url) {
     this.url = url;
-    WebSocketFalso.instancias.push(this);
-    setTimeout(() => this.#abrir(), 0);
+    FakeWebSocket.instances.push(this);
+    setTimeout(() => this.#open(), 0);
   }
 
-  #abrir() {
-    if (modo === "falha") {
+  #open() {
+    if (mode === "failure") {
       this.readyState = 3;
-      this.#emitir("error", {});
-      this.#emitir("close", { code: 1006, reason: "" });
+      this.#emit("error", {});
+      this.#emit("close", { code: 1006, reason: "" });
       return;
     }
-    if (modo === "recusa") {
+    if (mode === "refusal") {
       this.readyState = 3;
-      this.#emitir("close", { code: 4009, reason: "sessao encerrada" });
+      this.#emit("close", { code: 4009, reason: "session closed" });
       return;
     }
-    if (modo === "mudo") {
+    if (mode === "mute") {
       // Accepts the connection but never answers `hello`/`ready`.
       this.readyState = 1;
       return;
     }
     this.readyState = 1;
-    this.#emitir("message", { data: JSON.stringify({ op: 10 }) });
+    this.#emit("message", { data: JSON.stringify({ op: 10 }) });
     setTimeout(
       () =>
-        this.#emitir("message", {
+        this.#emit("message", {
           data: JSON.stringify({ op: 0, t: "ready", d: {}, s: 1 }),
         }),
       0,
     );
   }
 
-  #emitir(tipo, evento) {
-    for (const ouvinte of this.#ouvintes.get(tipo) ?? []) ouvinte(evento);
+  #emit(type, event) {
+    for (const listener of this.#listeners.get(type) ?? []) listener(event);
   }
 
-  addEventListener(tipo, ouvinte) {
-    if (!this.#ouvintes.has(tipo)) this.#ouvintes.set(tipo, []);
-    this.#ouvintes.get(tipo).push(ouvinte);
+  addEventListener(type, listener) {
+    if (!this.#listeners.has(type)) this.#listeners.set(type, []);
+    this.#listeners.get(type).push(listener);
   }
 
-  send(dados) {
-    this.enviados.push(JSON.parse(dados));
+  send(data) {
+    this.sent.push(JSON.parse(data));
   }
 
-  close(codigo = 1000, motivo = "") {
+  close(code = 1000, reason = "") {
     if (this.readyState === 3) return;
     this.readyState = 3;
-    setTimeout(() => this.#emitir("close", { code: codigo, reason: motivo }), 0);
+    setTimeout(() => this.#emit("close", { code, reason }), 0);
   }
 
   /** Simulates a network drop on an established connection. */
-  derrubar() {
+  drop() {
     this.readyState = 3;
-    this.#emitir("close", { code: 1006, reason: "queda de rede" });
+    this.#emit("close", { code: 1006, reason: "network drop" });
   }
 }
 
-globalThis.WebSocket = WebSocketFalso;
+globalThis.WebSocket = FakeWebSocket;
 
 /**
  * Builds the options a `Gateway` needs, collecting its state changes.
  *
- * @param {object} [extra] Overrides, e.g. a failing `sessao`.
- * @returns {{ estados: string[], opcoes: object }}
+ * @param {object} [extra] Overrides, e.g. a failing `session`.
+ * @returns {{ states: string[], options: object }}
  */
-function montar(extra = {}) {
-  const estados = [];
-  const opcoes = {
-    url: "ws://falso",
+function build(extra = {}) {
+  const states = [];
+  const options = {
+    url: "ws://fake",
     intents: ["MESSAGES"],
     heartbeatMs: 30_000,
-    comandos: [],
-    sessao: async () => ({
+    commands: [],
+    session: async () => ({
       sessao: "s",
       expiraEm: Date.now() + 3_600_000,
       gateway: {},
     }),
-    aoEvento: () => {},
-    aoEstado: (estado, detalhe) =>
-      estados.push(detalhe ? `${estado}: ${detalhe}` : estado),
+    onEvent: () => {},
+    onState: (state, detail) =>
+      states.push(detail ? `${state}: ${detail}` : state),
     log: () => {},
     ...extra,
   };
-  return { estados, opcoes };
+  return { states, options };
 }
 
 /** Counts how many connection attempts the gateway started. */
-const tentativas = (estados) => estados.filter((e) => e.startsWith("conectando")).length;
+const attempts = (states) => states.filter((e) => e.startsWith("connecting")).length;
 
 
 // 1. Session renewal fails: the loop must keep trying (it used to stop at one).
 {
-  WebSocketFalso.instancias = [];
-  modo = "mudo";
-  const { estados, opcoes } = montar({
-    sessao: async () => {
+  FakeWebSocket.instances = [];
+  mode = "mute";
+  const { states, options } = build({
+    session: async () => {
       throw new Error("fetch failed");
     },
   });
-  const gateway = new Gateway(opcoes);
-  const resultado = gateway.conectar().catch((erro) => erro.message);
-  await espera(3500);
-  assert.ok(tentativas(estados) >= 3, `expected >=3 attempts, got ${tentativas(estados)}`);
-  assert.ok(estados.filter((e) => e.startsWith("reconectando")).length >= 3);
-  gateway.fechar();
-  await resultado;
-  console.log(`1. session failure: ${tentativas(estados)} attempts in 3.5s (was 1) OK`);
+  const gateway = new Gateway(options);
+  const outcome = gateway.connect().catch((error) => error.message);
+  await sleep(3500);
+  assert.ok(attempts(states) >= 3, `expected >=3 attempts, got ${attempts(states)}`);
+  assert.ok(states.filter((e) => e.startsWith("reconnecting")).length >= 3);
+  gateway.close();
+  await outcome;
+  console.log(`1. session failure: ${attempts(states)} attempts in 3.5s (was 1) OK`);
 }
 
 // 2. Socket refused: retries with backoff and no duplicated state.
 {
-  WebSocketFalso.instancias = [];
-  modo = "falha";
-  const { estados, opcoes } = montar();
-  const gateway = new Gateway(opcoes);
-  gateway.conectar().catch(() => {});
-  await espera(3500);
-  assert.ok(tentativas(estados) >= 3, `expected >=3 attempts, got ${tentativas(estados)}`);
+  FakeWebSocket.instances = [];
+  mode = "failure";
+  const { states, options } = build();
+  const gateway = new Gateway(options);
+  gateway.connect().catch(() => {});
+  await sleep(3500);
+  assert.ok(attempts(states) >= 3, `expected >=3 attempts, got ${attempts(states)}`);
   assert.equal(
-    estados.filter((e) => e.startsWith("reconectando (falhou")).length,
+    states.filter((e) => e.startsWith("reconnecting (failed")).length,
     0,
-    "no stray 'falhou' state",
+    "no stray 'failed' state",
   );
-  gateway.fechar();
-  console.log(`2. refused socket: ${tentativas(estados)} attempts in 3.5s OK`);
+  gateway.close();
+  console.log(`2. refused socket: ${attempts(states)} attempts in 3.5s OK`);
 }
 
-// 3. Definitive refusal (4009): one attempt, then `recusado`.
+// 3. Definitive refusal (4009): one attempt, then `refused`.
 {
-  WebSocketFalso.instancias = [];
-  modo = "recusa";
-  const { estados, opcoes } = montar();
-  const gateway = new Gateway(opcoes);
-  const erro = await gateway.conectar().then(() => null, (e) => e);
-  assert.ok(erro, "conectar() should reject");
-  await espera(1500);
-  assert.equal(WebSocketFalso.instancias.length, 1, "must not open another socket");
-  assert.equal(gateway.estado, "recusado");
-  assert.ok(estados.some((e) => e.startsWith("recusado")));
-  console.log(`3. refusal 4009: 1 attempt, state ${gateway.estado} OK`);
+  FakeWebSocket.instances = [];
+  mode = "refusal";
+  const { states, options } = build();
+  const gateway = new Gateway(options);
+  const error = await gateway.connect().then(() => null, (e) => e);
+  assert.ok(error, "connect() should reject");
+  await sleep(1500);
+  assert.equal(FakeWebSocket.instances.length, 1, "must not open another socket");
+  assert.equal(gateway.state, "refused");
+  assert.ok(states.some((e) => e.startsWith("refused")));
+  console.log(`3. refusal 4009: 1 attempt, state ${gateway.state} OK`);
 }
 
 // 4. Drop after `ready`: opens a new connection and becomes ready again.
 {
-  WebSocketFalso.instancias = [];
-  modo = "ok";
-  const { estados, opcoes } = montar();
-  const gateway = new Gateway(opcoes);
-  await gateway.conectar();
-  assert.equal(gateway.estado, "pronto");
-  assert.equal(WebSocketFalso.instancias.length, 1);
+  FakeWebSocket.instances = [];
+  mode = "ok";
+  const { states, options } = build();
+  const gateway = new Gateway(options);
+  await gateway.connect();
+  assert.equal(gateway.state, "ready");
+  assert.equal(FakeWebSocket.instances.length, 1);
 
-  WebSocketFalso.instancias[0].derrubar();
-  await espera(1800);
-  assert.equal(WebSocketFalso.instancias.length, 2, "should open a second connection");
-  assert.equal(gateway.estado, "pronto", "should be ready again");
+  FakeWebSocket.instances[0].drop();
+  await sleep(1800);
+  assert.equal(FakeWebSocket.instances.length, 2, "should open a second connection");
+  assert.equal(gateway.state, "ready", "should be ready again");
 
-  await Promise.all([gateway.conectar(), gateway.conectar()]);
-  assert.equal(gateway.estado, "pronto");
+  await Promise.all([gateway.connect(), gateway.connect()]);
+  assert.equal(gateway.state, "ready");
   assert.equal(
-    WebSocketFalso.instancias.length,
+    FakeWebSocket.instances.length,
     2,
-    "conectar() on a ready gateway must not open another socket",
+    "connect() on a ready gateway must not open another socket",
   );
 
-  gateway.fechar();
-  const instancias = WebSocketFalso.instancias.length;
-  await espera(1200);
-  assert.equal(WebSocketFalso.instancias.length, instancias, "fechar() must not reconnect");
-  assert.equal(gateway.estado, "encerrado");
-  console.log(`4. drop after ready: reconnected and ready again (${estados.length} state changes) OK`);
+  gateway.close();
+  const instances = FakeWebSocket.instances.length;
+  await sleep(1200);
+  assert.equal(FakeWebSocket.instances.length, instances, "close() must not reconnect");
+  assert.equal(gateway.state, "closed");
+  console.log(`4. drop after ready: reconnected and ready again (${states.length} state changes) OK`);
 }
 
-// 5. `fechar()` during the backoff wakes the wait and stops.
+// 5. `close()` during the backoff wakes the wait and stops.
 {
-  WebSocketFalso.instancias = [];
-  modo = "falha";
-  const { opcoes } = montar();
-  const gateway = new Gateway(opcoes);
-  const ciclo = gateway.conectar().then(() => "ok", (erro) => erro.message);
-  await espera(1200);
+  FakeWebSocket.instances = [];
+  mode = "failure";
+  const { options } = build();
+  const gateway = new Gateway(options);
+  const cycle = gateway.connect().then(() => "ok", (error) => error.message);
+  await sleep(1200);
 
-  const inicio = Date.now();
-  gateway.fechar();
-  const resultado = await ciclo;
-  const assentou = Date.now() - inicio;
-  assert.ok(assentou < 500, "conectar() should settle quickly after fechar()");
-  assert.equal(gateway.estado, "encerrado");
+  const start = Date.now();
+  gateway.close();
+  const outcome = await cycle;
+  const settleMs = Date.now() - start;
+  assert.ok(settleMs < 500, "connect() should settle quickly after close()");
+  assert.equal(gateway.state, "closed");
 
-  const instancias = WebSocketFalso.instancias.length;
-  await espera(1200);
-  assert.equal(WebSocketFalso.instancias.length, instancias, "must not retry after fechar()");
-  console.log(`5. fechar() in backoff: settled in ${assentou}ms, no new attempt OK (${resultado})`);
+  const instances = FakeWebSocket.instances.length;
+  await sleep(1200);
+  assert.equal(FakeWebSocket.instances.length, instances, "must not retry after close()");
+  console.log(`5. close() in backoff: settled in ${settleMs}ms, no new attempt OK (${outcome})`);
 }
 
-// 6. `fechar()` during the handshake: settles and does not open another socket.
+// 6. `close()` during the handshake: settles and does not open another socket.
 {
-  WebSocketFalso.instancias = [];
-  modo = "mudo";
-  const { opcoes } = montar();
-  const gateway = new Gateway(opcoes);
-  const ciclo = gateway.conectar().then(() => "ok", (erro) => erro.message);
-  await espera(300);
-  assert.equal(WebSocketFalso.instancias.length, 1);
+  FakeWebSocket.instances = [];
+  mode = "mute";
+  const { options } = build();
+  const gateway = new Gateway(options);
+  const cycle = gateway.connect().then(() => "ok", (error) => error.message);
+  await sleep(300);
+  assert.equal(FakeWebSocket.instances.length, 1);
 
-  const inicio = Date.now();
-  gateway.fechar();
-  const resultado = await ciclo;
-  const assentou = Date.now() - inicio;
-  assert.ok(assentou < 500, "conectar() should settle quickly after fechar()");
-  assert.equal(gateway.estado, "encerrado");
+  const start = Date.now();
+  gateway.close();
+  const outcome = await cycle;
+  const settleMs = Date.now() - start;
+  assert.ok(settleMs < 500, "connect() should settle quickly after close()");
+  assert.equal(gateway.state, "closed");
 
-  await espera(1000);
-  assert.equal(WebSocketFalso.instancias.length, 1, "must not open a socket after fechar()");
-  console.log(`6. fechar() during handshake: settled in ${assentou}ms, state ${gateway.estado} OK (${resultado})`);
+  await sleep(1000);
+  assert.equal(FakeWebSocket.instances.length, 1, "must not open a socket after close()");
+  console.log(`6. close() during handshake: settled in ${settleMs}ms, state ${gateway.state} OK (${outcome})`);
 }
 
 console.log("\ngateway reconnection: all scenarios passed");
 process.exit(0);
-
