@@ -1,19 +1,20 @@
-// Botões no card do bot: um bot anuncia o array, uma pessoa (socket comum, como
-// o cliente) recebe em `peer-joined` e clica; o clique chega ao bot como
-// `interaction.created`, e trocar a lista pelo SDK avisa a sala.
+// Buttons on the bot card: a bot announces the array, a person (plain socket,
+// like the client) receives it on `peer-joined` and clicks; the click reaches
+// the bot as `interaction.created`, and swapping the list through the SDK
+// notifies the room.
 //
 //   node testes/botoes.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Bot, Voz, criarTransporteWrtc } from "../dist/src/index.js";
+import { Bot, Voice, createWeriftTransport } from "../dist/src/index.js";
 
-const raiz =
+const root =
   process.env.VERTICE_SERVIDOR ??
   new URL("../../discord2/", import.meta.url).pathname;
-const pasta = mkdtempSync(join(tmpdir(), "sdk-botoes-"));
-process.env.VERTICE_CHAT_DADOS = pasta;
+const dir = mkdtempSync(join(tmpdir(), "sdk-buttons-"));
+process.env.VERTICE_CHAT_DADOS = dir;
 process.env.VERTICE_AUTH = "servidor";
 process.env.VERTICE_JWT_SEGREDO = "segredo-de-teste-com-mais-de-32-caracteres";
 process.env.VERTICE_ADMIN_PORT = "0";
@@ -21,49 +22,49 @@ process.env.VERTICE_ADMIN_SENHA = "senha-do-painel-123";
 delete process.env.DATABASE_URL;
 delete process.env.VERTICE_CHAT_S3_ENDPOINT;
 
-const { startVerticeServer } = await import(join(raiz, "server/server.js"));
-const servidor = await startVerticeServer({ port: 0, chat: { dados: pasta } });
-const baseUrl = `http://127.0.0.1:${servidor.port}`;
+const { startVerticeServer } = await import(join(root, "server/server.js"));
+const server = await startVerticeServer({ port: 0, chat: { dados: dir } });
+const baseUrl = `http://127.0.0.1:${server.port}`;
 const basic = `Basic ${Buffer.from("admin:senha-do-painel-123").toString("base64")}`;
 
-const verificacoes = [];
-const checar = (nome, ok, detalhe = "") => {
-  verificacoes.push(ok);
-  console.log(`${ok ? "✔" : "✖"} ${nome}${detalhe ? ` — ${detalhe}` : ""}`);
+const checks = [];
+const check = (name, ok, detail = "") => {
+  checks.push(ok);
+  console.log(`${ok ? "✔" : "✖"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
 
-async function esperar(teste, ms, descricao) {
-  const fim = Date.now() + ms;
-  while (Date.now() < fim) {
-    const achado = teste();
-    if (achado) return achado;
+async function waitFor(probe, ms, description) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const found = probe();
+    if (found) return found;
     await new Promise((r) => setTimeout(r, 40));
   }
-  throw new Error(`não chegou: ${descricao}`);
+  throw new Error(`did not arrive: ${description}`);
 }
 
-/** A "pessoa": um socket comum, como o cliente do navegador. */
-async function entrarComoPessoa() {
-  const recebidas = [];
-  const ws = new WebSocket(`ws://127.0.0.1:${servidor.port}`);
-  ws.addEventListener("message", (evento) => recebidas.push(JSON.parse(String(evento.data))));
+/** A "person": a plain socket, like the browser client. */
+async function joinAsPerson() {
+  const received = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}`);
+  ws.addEventListener("message", (event) => received.push(JSON.parse(String(event.data))));
   await new Promise((r) => ws.addEventListener("open", () => r(), { once: true }));
-  const enviar = (mensagem) => ws.send(JSON.stringify(mensagem));
-  enviar({ type: "cliente", protocolo: 1, versao: "teste" });
-  await esperar(() => recebidas.some((m) => m.type === "session"), 5000, "session");
-  enviar({ type: "register", username: "maicon", password: "senha-boa-123" });
-  await esperar(() => recebidas.some((m) => m.type === "auth"), 5000, "auth");
-  await esperar(() => recebidas.some((m) => m.type === "authenticated"), 5000, "authenticated");
-  enviar({ type: "join-room", code: "PATIO" });
-  await esperar(() => recebidas.some((m) => m.type === "room-joined"), 5000, "room-joined");
-  return { ws, enviar, recebidas };
+  const send = (message) => ws.send(JSON.stringify(message));
+  send({ type: "cliente", protocolo: 1, versao: "teste" });
+  await waitFor(() => received.some((m) => m.type === "session"), 5000, "session");
+  send({ type: "register", username: "maicon", password: "senha-boa-123" });
+  await waitFor(() => received.some((m) => m.type === "auth"), 5000, "auth");
+  await waitFor(() => received.some((m) => m.type === "authenticated"), 5000, "authenticated");
+  send({ type: "join-room", code: "PATIO" });
+  await waitFor(() => received.some((m) => m.type === "room-joined"), 5000, "room-joined");
+  return { ws, send, received };
 }
 
 const SVG = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
-const BOTOES = [
+const BUTTONS = [
   { action: "tocar", Icone: SVG, actionText: "Tocar", styles: "background:#1f2937;color:#c7f277" },
   {
-    texto: "exemplo de texto interativo [abrir] e mais [fechar]",
+    texto: "interactive text example [abrir] and more [fechar]",
     actions: {
       abrir: { action: "pedir", Icone: SVG, actionText: "Pedir" },
       fechar: { action: "encerrar", actionText: "Encerrar" },
@@ -71,7 +72,7 @@ const BOTOES = [
   },
 ];
 
-const resposta = await fetch(`http://127.0.0.1:${servidor.painel.porta}/api/bots`, {
+const response = await fetch(`http://127.0.0.1:${server.painel.porta}/api/bots`, {
   method: "POST",
   headers: { Authorization: basic, "Content-Type": "application/json", "X-Vertice-Admin": "1" },
   body: JSON.stringify({
@@ -81,97 +82,97 @@ const resposta = await fetch(`http://127.0.0.1:${servidor.painel.porta}/api/bots
     intents: ["MESSAGES"],
   }),
 });
-assert.equal(resposta.status, 201, await resposta.clone().text());
-const criado = await resposta.json();
+assert.equal(response.status, 201, await response.clone().text());
+const created = await response.json();
 
-const cliques = [];
-const bot = new Bot({ token: criado.token, baseUrl, botoes: BOTOES });
-bot.on("interaction.created", (dados) => cliques.push(dados));
+const clicks = [];
+const bot = new Bot({ token: created.token, baseUrl, buttons: BUTTONS });
+bot.on("interaction.created", (data) => clicks.push(data));
 
-const transporte = await criarTransporteWrtc();
-const voz = new Voz(bot, { transporte });
-const pessoa = await entrarComoPessoa();
+const transport = await createWeriftTransport();
+const voice = new Voice(bot, { transport });
+const person = await joinAsPerson();
 
 try {
   await bot.start();
-  await voz.entrar("PATIO");
+  await voice.join("PATIO");
 
-  const card = await esperar(
+  const card = await waitFor(
     () =>
-      pessoa.recebidas
+      person.received
         .filter((m) => m.type === "peer-joined")
-        .find((m) => m.peer?.id === `bot:${criado.bot.id}`),
+        .find((m) => m.peer?.id === `bot:${created.bot.id}`),
     15_000,
-    "o card do bot na sala",
+    "the bot card in the room",
   );
-  const noCard = card.peer.botoes;
-  const texto = noCard.find((botao) => botao.texto);
-  checar(
-    "a pessoa vê os botões no card do bot",
-    noCard[0].action === "tocar" &&
-      texto?.texto === "exemplo de texto interativo [abrir] e mais [fechar]" &&
-      JSON.stringify(Object.keys(texto.actions)) === '["abrir","fechar"]',
-    JSON.stringify(noCard),
+  const onCard = card.peer.botoes;
+  const textItem = onCard.find((button) => button.texto);
+  check(
+    "the person sees the buttons on the bot card",
+    onCard[0].action === "tocar" &&
+      textItem?.texto === "interactive text example [abrir] and more [fechar]" &&
+      JSON.stringify(Object.keys(textItem.actions)) === '["abrir","fechar"]',
+    JSON.stringify(onCard),
   );
 
-  pessoa.enviar({
+  person.send({
     type: "bot:acao",
-    bot: criado.bot.id,
+    bot: created.bot.id,
     sala: "PATIO",
     action: "tocar",
   });
-  const clique = await esperar(() => cliques[0], 10_000, "o interaction.created no bot");
-  checar(
-    "o clique chega ao bot com a ação e o autor",
-    clique.action === "tocar" && clique.autor === "maicon" && clique.sala === "PATIO",
-    JSON.stringify(clique),
+  const click = await waitFor(() => clicks[0], 10_000, "the interaction.created on the bot");
+  check(
+    "the click reaches the bot with the action and the author",
+    click.action === "tocar" && click.autor === "maicon" && click.sala === "PATIO",
+    JSON.stringify(click),
   );
 
-  const resultado = await esperar(
-    () => pessoa.recebidas.find((m) => m.type === "bot:acao:resultado"),
+  const outcome = await waitFor(
+    () => person.received.find((m) => m.type === "bot:acao:resultado"),
     5_000,
-    "o resultado do clique",
+    "the click result",
   );
-  checar("a pessoa recebe ok do servidor", resultado.ok === true);
+  check("the person receives ok from the server", outcome.ok === true);
 
-  // Trocar os botões ao vivo: a sala é avisada sem reconectar.
-  const antes = pessoa.recebidas.length;
-  bot.botoes([{ action: "pular", Icone: SVG, actionText: "Pular" }]);
-  const atualizado = await esperar(
+  // Swapping the buttons live: the room is notified without reconnecting.
+  const before = person.received.length;
+  bot.buttons([{ action: "pular", Icone: SVG, actionText: "Pular" }]);
+  const updated = await waitFor(
     () =>
-      pessoa.recebidas
-        .slice(antes)
-        .find((m) => m.type === "peer-updated" && m.peer?.id === `bot:${criado.bot.id}`),
+      person.received
+        .slice(before)
+        .find((m) => m.type === "peer-updated" && m.peer?.id === `bot:${created.bot.id}`),
     10_000,
-    "o peer-updated com os botões novos",
+    "the peer-updated with the new buttons",
   );
-  checar(
-    "trocar os botões pelo SDK avisa a sala",
-    atualizado.peer.botoes.length === 1 && atualizado.peer.botoes[0].action === "pular",
-    JSON.stringify(atualizado.peer.botoes),
+  check(
+    "swapping the buttons through the SDK notifies the room",
+    updated.peer.botoes.length === 1 && updated.peer.botoes[0].action === "pular",
+    JSON.stringify(updated.peer.botoes),
   );
 
-  // Ação que não existe mais: o servidor recusa.
-  const antesDoErro = pessoa.recebidas.length;
-  pessoa.enviar({ type: "bot:acao", bot: criado.bot.id, sala: "PATIO", action: "tocar" });
-  const recusa = await esperar(
+  // Action that no longer exists: the server refuses.
+  const beforeError = person.received.length;
+  person.send({ type: "bot:acao", bot: created.bot.id, sala: "PATIO", action: "tocar" });
+  const refusal = await waitFor(
     () =>
-      pessoa.recebidas
-        .slice(antesDoErro)
+      person.received
+        .slice(beforeError)
         .find((m) => m.type === "bot:acao:resultado"),
     5_000,
-    "a recusa",
+    "the refusal",
   );
-  checar("ação fora da lista é recusada", recusa.ok === false, recusa.erro);
+  check("an action outside the list is refused", refusal.ok === false, refusal.erro);
 } finally {
-  voz.sair();
-  pessoa.ws.close();
-  transporte.fechar();
+  voice.leave();
+  person.ws.close();
+  transport.close();
   await bot.stop();
-  await servidor.close();
-  rmSync(pasta, { recursive: true, force: true });
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
 }
 
-const passou = verificacoes.filter(Boolean).length;
-console.log(`\nBotões: ${passou}/${verificacoes.length} verificações passaram`);
-process.exit(passou === verificacoes.length ? 0 : 1);
+const passed = checks.filter(Boolean).length;
+console.log(`\nButtons: ${passed}/${checks.length} checks passed`);
+process.exit(passed === checks.length ? 0 : 1);
