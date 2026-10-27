@@ -1,7 +1,7 @@
 NON-COMMERCIAL SOFTWARE LICENSE
 Version 1.0
 
-Copyright (c) [YEAR] [COPYRIGHT HOLDER]
+Copyright (c) 2026 César Vargas - @cesarzxk
 
 All rights reserved except for the limited permissions expressly granted below.
 
@@ -91,11 +91,3 @@ All rights not expressly granted by this License are reserved by the Licensor.
 Any governing-law or dispute-resolution terms should be specified by the Licensor
 in a separate written agreement, where appropriate and enforceable under applicable
 law.
-
-NOTICE
-
-This is a customizable license template, not legal advice and not a substitute for
-review by a qualified lawyer. Before publishing, replace [YEAR] and [COPYRIGHT
-HOLDER], confirm that you own or control the rights needed to license all included
-material, and consider whether the definition of Commercial Use matches your goals.
-This license is not an OSI-approved Open Source license because it restricts use.
