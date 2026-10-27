@@ -7,14 +7,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Bot, Voz, criarTransporteWrtc, tocarTom } from "../dist/src/index.js";
+import { Bot, Voice, createWeriftTransport, playTone } from "../dist/src/index.js";
 
 // Sibling checkout of the Vértice server (override with VERTICE_SERVIDOR).
-const raiz =
+const root =
   process.env.VERTICE_SERVIDOR ??
   new URL("../../discord2/", import.meta.url).pathname;
-const pasta = mkdtempSync(join(tmpdir(), "sdk-voz-"));
-process.env.VERTICE_CHAT_DADOS = pasta;
+const dir = mkdtempSync(join(tmpdir(), "sdk-voice-"));
+process.env.VERTICE_CHAT_DADOS = dir;
 process.env.VERTICE_AUTH = "servidor";
 process.env.VERTICE_JWT_SEGREDO = "segredo-de-teste-com-mais-de-32-caracteres";
 process.env.VERTICE_ADMIN_PORT = "0";
@@ -22,19 +22,19 @@ process.env.VERTICE_ADMIN_SENHA = "senha-do-painel-123";
 delete process.env.DATABASE_URL;
 delete process.env.VERTICE_CHAT_S3_ENDPOINT;
 
-const { startVerticeServer } = await import(join(raiz, "server/server.js"));
-const servidor = await startVerticeServer({ port: 0, chat: { dados: pasta } });
-const baseUrl = `http://127.0.0.1:${servidor.port}`;
+const { startVerticeServer } = await import(join(root, "server/server.js"));
+const server = await startVerticeServer({ port: 0, chat: { dados: dir } });
+const baseUrl = `http://127.0.0.1:${server.port}`;
 const basic = `Basic ${Buffer.from("admin:senha-do-painel-123").toString("base64")}`;
 
 /**
  * Creates a bot with text and voice access to `PATIO`.
  *
- * @param {string} nome Bot name.
+ * @param {string} name Bot name.
  * @returns {Promise<{ token: string, bot: { id: string, usuario: string } }>}
  */
-async function criarBot(nome) {
-  const resposta = await fetch(`http://127.0.0.1:${servidor.painel.porta}/api/bots`, {
+async function createBot(name) {
+  const response = await fetch(`http://127.0.0.1:${server.painel.porta}/api/bots`, {
     method: "POST",
     headers: {
       Authorization: basic,
@@ -42,117 +42,117 @@ async function criarBot(nome) {
       "X-Vertice-Admin": "1",
     },
     body: JSON.stringify({
-      nome,
+      nome: name,
       canaisTexto: [{ code: "PATIO" }],
       canaisVoz: ["PATIO"],
       intents: ["MESSAGES"],
     }),
   });
-  assert.equal(resposta.status, 201, await resposta.clone().text());
-  return resposta.json();
+  assert.equal(response.status, 201, await response.clone().text());
+  return response.json();
 }
 
 /**
- * Polls `teste` until it returns something truthy.
+ * Polls `probe` until it returns something truthy.
  *
- * @param {() => unknown} teste Probe re-run every 50 ms.
+ * @param {() => unknown} probe Probe re-run every 50 ms.
  * @param {number} ms Timeout in milliseconds.
- * @param {string} descricao What is being awaited, for the error message.
+ * @param {string} description What is being awaited, for the error message.
  * @returns {Promise<any>} The first truthy value found.
  * @throws {Error} When the timeout elapses with no result.
  */
-async function esperar(teste, ms, descricao) {
-  const fim = Date.now() + ms;
-  while (Date.now() < fim) {
-    const achado = teste();
-    if (achado) return achado;
+async function waitFor(probe, ms, description) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const found = probe();
+    if (found) return found;
     await new Promise((r) => setTimeout(r, 50));
   }
-  throw new Error(`não chegou: ${descricao}`);
+  throw new Error(`did not arrive: ${description}`);
 }
 
-const criadoA = await criarBot("Radio A");
-const criadoB = await criarBot("Radio B");
-const a = new Bot({ token: criadoA.token, baseUrl });
-const b = new Bot({ token: criadoB.token, baseUrl });
+const createdA = await createBot("Radio A");
+const createdB = await createBot("Radio B");
+const a = new Bot({ token: createdA.token, baseUrl });
+const b = new Bot({ token: createdB.token, baseUrl });
 
-const transporteA = await criarTransporteWrtc();
-const transporteB = await criarTransporteWrtc();
-const recebidas = [];
-const mensagensNoB = [];
-b.on("message.created", (m) => mensagensNoB.push(m));
-const vozA = new Voz(a, { transporte: transporteA });
-const vozB = new Voz(b, {
-  transporte: transporteB,
-  aoReceberTrack: (peerId, track) => recebidas.push({ peerId, track }),
+const transportA = await createWeriftTransport();
+const transportB = await createWeriftTransport();
+const received = [];
+const messagesOnB = [];
+b.on("message.created", (m) => messagesOnB.push(m));
+const voiceA = new Voice(a, { transport: transportA });
+const voiceB = new Voice(b, {
+  transport: transportB,
+  onTrackReceived: (peerId, track) => received.push({ peerId, track }),
 });
-const fonte = transporteA.criarFonteDeAudio();
-const pararTom = tocarTom({ fonte, frequencia: 440, amplitude: 0.1 });
+const source = transportA.createAudioSource();
+const stopTone = playTone({ source, frequency: 440, amplitude: 0.1 });
 
 try {
   await a.start();
   await b.start();
 
-  const entradaA = await vozA.entrar("PATIO");
-  assert.equal(entradaA.code, "PATIO");
-  assert.equal(entradaA.eu, `bot:${criadoA.bot.id}`);
-  assert.deepEqual(entradaA.peers, []);
-  assert.equal(vozA.canal, "PATIO");
+  const entryA = await voiceA.join("PATIO");
+  assert.equal(entryA.code, "PATIO");
+  assert.equal(entryA.eu, `bot:${createdA.bot.id}`);
+  assert.deepEqual(entryA.peers, []);
+  assert.equal(voiceA.channel, "PATIO");
 
-  const entradaB = await vozB.entrar("PATIO");
+  const entryB = await voiceB.join("PATIO");
   assert.deepEqual(
-    entradaB.peers.map((p) => p.id),
-    [`bot:${criadoA.bot.id}`],
-    "quem já estava na sala aparece para quem entra",
+    entryB.peers.map((p) => p.id),
+    [`bot:${createdA.bot.id}`],
+    "whoever was already in the room shows up to whoever joins",
   );
 
-  // Política de mídia: bot não ouve nem assiste ninguém — dois bots na mesma
-  // sala negociam `sendonly`/`inactive` dos dois lados, então nenhuma track
-  // cruza a malha. O que a sala prova aqui é justamente a ausência de mídia.
-  await new Promise((resolver) => setTimeout(resolver, 4000));
+  // Media policy: a bot neither hears nor watches anyone — two bots in the same
+  // room negotiate `sendonly`/`inactive` on both sides, so no track crosses the
+  // mesh. What the room proves here is exactly the absence of media.
+  await new Promise((resolve) => setTimeout(resolve, 4000));
   assert.deepEqual(
-    recebidas.map(({ peerId }) => peerId),
+    received.map(({ peerId }) => peerId),
     [],
-    `bot não pode receber mídia (chegou: ${recebidas.length})`,
+    `a bot cannot receive media (got: ${received.length})`,
   );
 
-  // `autorVoz`: quem escreve de dentro da voz já diz em que sala está.
-  await a.enviar("PATIO", "oi da sala de voz");
-  const daVoz = await esperar(
-    () => mensagensNoB.find((m) => m.texto === "oi da sala de voz"),
+  // `autorVoz`: whoever writes from inside voice already says which room they are in.
+  await a.send("PATIO", "hi from the voice room");
+  const fromVoice = await waitFor(
+    () => messagesOnB.find((m) => m.texto === "hi from the voice room"),
     5_000,
-    "a mensagem do A no B",
+    "A's message on B",
   );
-  assert.deepEqual(daVoz.autorVoz, { code: "PATIO", nome: "Pátio" });
+  assert.deepEqual(fromVoice.autorVoz, { code: "PATIO", nome: "Pátio" });
 
-  // Fora da voz, o campo vem nulo (é retrato do instante, não histórico).
-  vozB.sair();
-  await esperar(() => vozB.canal === null, 5_000, "o bot B sair da voz");
+  // Outside voice, the field comes back null (it is a snapshot, not history).
+  voiceB.leave();
+  await waitFor(() => voiceB.channel === null, 5_000, "bot B to leave voice");
   await new Promise((r) => setTimeout(r, 100));
-  await b.enviar("PATIO", "agora de fora");
-  const deFora = await esperar(
-    () => mensagensNoB.find((m) => m.texto === "agora de fora"),
+  await b.send("PATIO", "now from outside");
+  const fromOutside = await waitFor(
+    () => messagesOnB.find((m) => m.texto === "now from outside"),
     5_000,
-    "a mensagem do B no próprio B",
+    "B's message on B itself",
   );
-  assert.equal(deFora.autorVoz, null);
+  assert.equal(fromOutside.autorVoz, null);
 
-  vozA.sair();
-  await esperar(() => vozA.canal === null, 5_000, "o bot A sair da voz");
-  assert.equal(vozA.canal, null);
+  voiceA.leave();
+  await waitFor(() => voiceA.channel === null, 5_000, "bot A to leave voice");
+  assert.equal(voiceA.channel, null);
 
   console.log(
-    `Voz: 10 verificações passaram (malha fechada, nenhuma mídia entre bots e \`autorVoz\` no evento)`,
+    `Voice: 10 checks passed (mesh closed, no media between bots and \`autorVoz\` on the event)`,
   );
 } finally {
-  pararTom();
-  vozA.sair();
-  vozB.sair();
+  stopTone();
+  voiceA.leave();
+  voiceB.leave();
   await a.stop();
   await b.stop();
-  transporteA.fechar();
-  transporteB.fechar();
-  await servidor.close();
-  rmSync(pasta, { recursive: true, force: true });
+  transportA.close();
+  transportB.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
 }
 process.exit(0);
