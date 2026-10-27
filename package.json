@@ -46,7 +46,7 @@
   "bugs": {
     "url": "https://github.com/Vortex-SA/vertice-bot-sdk/issues"
   },
-  "author": "OpenVertice",
+  "author": "@cesarzxk",
   "license": "NON-COMMERCIAL SOFTWARE LICENSE",
   "publishConfig": {
     "access": "public"
