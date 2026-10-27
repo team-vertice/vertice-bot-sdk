@@ -1,7 +1,7 @@
 {
   "name": "@openvertice/bot-sdk",
   "version": "0.3.1",
-  "description": "SDK para escrever bots do Vértice: gateway, mensagens e voz (WebRTC), sem dependência de runtime",
+  "description": "SDK to write Vértice bots: gateway, messages and voice (WebRTC)",
   "type": "module",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -21,16 +21,18 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.json",
     "prepack": "npm run build",
     "eco": "node dist/exemplos/eco.js",
     "radio": "node dist/exemplos/radio.js",
     "recado": "node dist/exemplos/recado.js",
     "tv": "node dist/exemplos/tv.js"
   },
-  "dependencies": {},
-  "optionalDependencies": {
-    "@roamhq/wrtc": "^0.10.0"
+  "dependencies": {
+    "@stacksjs/ts-webp": "^0.1.7",
+    "opusscript": "^0.1.1",
+    "werift": "^0.25.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
