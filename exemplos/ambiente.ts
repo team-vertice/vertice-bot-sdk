@@ -10,14 +10,14 @@ import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 
 /** File looked up in the current working directory. */
-const ARQUIVO = ".env";
+const ENV_FILE = ".env";
 
-if (existsSync(ARQUIVO)) {
+if (existsSync(ENV_FILE)) {
   try {
-    loadEnvFile(ARQUIVO);
-  } catch (erro) {
+    loadEnvFile(ENV_FILE);
+  } catch (error) {
     // Unreadable file or malformed line: carry on with the environment and let
     // the example complain if the token is missing.
-    console.warn(`.env ignorado: ${erro instanceof Error ? erro.message : erro}`);
+    console.warn(`.env ignored: ${error instanceof Error ? error.message : error}`);
   }
 }
