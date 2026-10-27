@@ -6,7 +6,7 @@
 //
 // Or put the variables in a `.env` at the package root (template: `.env.example`).
 // The panel must grant the channel under "voice channels" (Bots tab).
-import "./ambiente.js";
+import "./ambience.js";
 import { Bot, Voice, createWeriftTransport, playTone } from "../src/index.js";
 
 const token = process.env.VERTICE_BOT_TOKEN;

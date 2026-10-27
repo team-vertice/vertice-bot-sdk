@@ -5,7 +5,7 @@
 // Or put the variables in a `.env` at the package root (template: `.env.example`).
 // The audio is generated on the fly (`toneWav`) so the example needs no file;
 // swapping it for `readFile("recado.ogg")` is the same `sendVoice` call.
-import "./ambiente.js";
+import "./ambience.js";
 import { Bot, toneWav } from "../src/index.js";
 
 const token = process.env.VERTICE_BOT_TOKEN;
