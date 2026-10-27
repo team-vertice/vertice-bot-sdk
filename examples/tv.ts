@@ -14,7 +14,7 @@
 // actions exist as commands: `!tv [ROOM]` enters and starts transmitting
 // picture and sound, `!parar` takes both off the air but stays in the room,
 // `!sair` stops and leaves, `!quadros` reports how many frames were generated.
-import "./ambiente.js";
+import "./ambience.js";
 import { Bot, Voice, createWeriftTransport } from "../src/index.js";
 import type { BotButton, AudioSource } from "../src/index.js";
 
