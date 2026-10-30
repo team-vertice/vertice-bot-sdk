@@ -113,8 +113,11 @@ export class Bot {
   }
 
   /** Channels granted to the bot, or `null` before {@link start}. */
-  get channels(): Discovery["canais"] | null {
-    return this.#discovery?.canais ?? null;
+  get channels(): Discovery["channels"] | null {
+    if (!this.#discovery) return null;
+    return this.#discovery.channels ?? (this.#discovery.canais
+      ? { text: this.#discovery.canais.texto, voice: this.#discovery.canais.voz }
+      : null);
   }
 
   /** ICE servers from discovery (the bot's voice uses the same ones). */
@@ -156,7 +159,7 @@ export class Bot {
   async start(): Promise<this> {
     this.#discovery = await this.#http.discover();
     this.#log(
-      `connecting as @${this.#discovery.bot.usuario} (${this.#discovery.canais.texto.length} text channel(s))`,
+      `connecting as @${this.#discovery.bot.username ?? this.#discovery.bot.usuario} (${(this.#discovery.channels?.text ?? this.#discovery.canais?.texto ?? []).length} text channel(s))`,
     );
     this.#session = await this.#http.openSession();
     this.#gateway = new Gateway({
@@ -196,7 +199,7 @@ export class Bot {
    */
   async #validSession(): Promise<Session> {
     const current = this.#session;
-    if (current && current.expiraEm - RENEW_BEFORE_MS > Date.now())
+    if (current && (current.expiresAt ?? current.expiraEm ?? 0) - RENEW_BEFORE_MS > Date.now())
       return current;
     this.#session = await this.#http.openSession();
     return this.#session;
@@ -303,7 +306,7 @@ export class Bot {
   command(
     name: string,
     optionsOrFn:
-      | { descricao?: string; channels?: string[] }
+      | { description?: string; descricao?: string; channels?: string[] }
       | ((context: CommandContext) => void | Promise<void>),
     maybeFn?: (context: CommandContext) => void | Promise<void>,
   ): this {
@@ -312,7 +315,7 @@ export class Bot {
     if (!run) throw new Error(`The command ${name} has nothing to run.`);
     this.#commands.push({
       name: name.replace(/^[!\/]/, "").toLowerCase(),
-      ...(options.descricao ? { description: options.descricao } : {}),
+      ...(options.description ?? options.descricao ? { description: options.description ?? options.descricao } : {}),
       channels: (options.channels ?? []).map((c) => c.toUpperCase()),
       run,
     });
@@ -332,12 +335,12 @@ export class Bot {
    */
   #announceCommands(): AnnouncedCommand[] {
     const announced = this.#commands.map(({ name, description }) =>
-      description ? { nome: name, descricao: description } : { nome: name },
+      description ? { name, description } : { name },
     );
     // Already connected: send the new list without reconnecting (the client's
     // autocomplete updates immediately).
     if (this.#gateway?.state === "ready")
-      this.#gateway.act("comandos", { comandos: announced });
+      this.#gateway.act("commands", { commands: announced });
     return announced;
   }
 
@@ -370,7 +373,7 @@ export class Bot {
   #announceButtons(): BotButton[] {
     const announced = this.#buttons.map((button) => ({ ...button }));
     if (this.#gateway?.state === "ready")
-      this.#gateway.act("botoes", { botoes: announced });
+      this.#gateway.act("buttons", { buttons: announced });
     return announced;
   }
 
@@ -390,21 +393,25 @@ export class Bot {
    * @param message The `message.created` payload that just arrived.
    */
   #maybeRunCommand(message: Events["message.created"]): void {
-    if (!message.texto || !message.sala) return;
+    const messageText = message.text ?? message.texto;
+    const messageRoom = message.room ?? message.sala;
+    const messageAuthorIsBot = message.authorIsBot ?? message.autorBot;
+    const messageAuthorId = message.authorId ?? message.autorId;
+    if (!messageText || !messageRoom) return;
     // The bot does not run its own commands: otherwise `!eco !eco …` would loop.
-    if (message.autorBot && message.autorId === this.#discovery?.bot.id) return;
+    if (messageAuthorIsBot && messageAuthorId === this.#discovery?.bot.id) return;
     // `*` is the wildcard: the bot was granted every text channel, including
     // the ones created after the discovery.
-    const channels = this.#discovery?.canais.texto ?? [];
+    const channels = this.#discovery?.channels?.text ?? this.#discovery?.canais?.texto ?? [];
     const channel =
-      channels.find((c) => c.code === message.sala) ??
+      channels.find((c) => c.code === messageRoom) ??
       channels.find((c) => c.code === "*");
     if (!channel) return;
     // With the wildcard, `channel.code` is `*`; the room itself comes from the
     // message. Replying (and deleting) must use the room, never the wildcard.
-    const room = channel.code === "*" ? message.sala : channel.code;
-    const text = message.texto.trim();
-    const prefix = channel.prefixo;
+    const room = channel.code === "*" ? messageRoom : channel.code;
+    const text = messageText.trim();
+    const prefix = channel.prefix ?? channel.prefixo ?? null;
     // Without a channel prefix, the command is simply the first token ("tocar x").
     const withoutPrefix =
       prefix && text.startsWith(prefix) ? text.slice(prefix.length) : text;

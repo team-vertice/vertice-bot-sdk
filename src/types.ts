@@ -16,19 +16,29 @@ export interface TextChannel {
   /** Stable channel code used in every API call (for example `"MURAL"`). */
   code: string;
   /** Name people see ("Música"); falls back to `code` if the room is gone. */
-  nome: string;
+  name?: string;
+  /** @deprecated Old contract name; still accepted and sent. */
+  nome?: string;
   /** Whether the bot may read what is posted here. */
-  escutar: boolean;
+  listen?: boolean;
+  /** @deprecated Old contract name; still accepted and sent. */
+  escutar?: boolean;
   /** Whether the bot may post here. */
-  falar: boolean;
+  speak?: boolean;
+  /** @deprecated Old contract name; still accepted and sent. */
+  falar?: boolean;
   /** Command prefix of the channel; `null` = the bot receives everything it can hear. */
-  prefixo: string | null;
+  prefix?: string | null;
+  /** @deprecated Old contract name; still accepted and sent. */
+  prefixo?: string | null;
 }
 
 /** A voice channel the bot is allowed to join. */
 export interface VoiceChannel {
   code: string;
-  nome: string;
+  name?: string;
+  /** @deprecated Old contract name. */
+  nome?: string;
 }
 
 /** STUN/TURN server handed to the WebRTC peer connection. */
@@ -42,49 +52,69 @@ export interface IceServer {
 /** Rate limits the server enforces for this bot. */
 export interface Limits {
   /** Messages per minute. */
-  mensagensPorMinuto: number;
+  messagesPerMinute?: number;
+  /** @deprecated Old contract name. */
+  mensagensPorMinuto?: number;
   /** `identify` attempts per minute. */
-  identifyPorMinuto: number;
+  identifyPerMinute?: number;
+  /** @deprecated Old contract name. */
+  identifyPorMinuto?: number;
   /** Session lifetime in seconds. */
-  sessaoSegundos: number;
+  sessionSeconds?: number;
+  /** @deprecated Old contract name. */
+  sessaoSegundos?: number;
 }
 
 /** Response of `GET /api/bots/gateway`: everything this bot is allowed to do. */
 export interface Discovery {
   /** Contract version the server speaks; compare it with `CONTRACT`. */
-  contrato: string;
+  contract?: string;
+  /** @deprecated Old contract name. */
+  contrato?: string;
   /** The identity the server assigned to the bot. */
-  bot: { id: string; usuario: string; exibicao: string };
+  bot: { id: string; username?: string; displayName?: string; usuario?: string; exibicao?: string };
   /** Where to connect and how often to send heartbeats. */
-  gateway: { versao: number; url: string; heartbeatMs: number };
+  gateway: { version?: number; versao?: number; url: string; heartbeatMs: number };
   /** Channels the panel granted, split by kind. */
-  canais: { texto: TextChannel[]; voz: VoiceChannel[] };
+  channels?: { text: TextChannel[]; voice: VoiceChannel[] };
+  /** @deprecated Old contract name. */
+  canais?: { texto: TextChannel[]; voz: VoiceChannel[] };
   /** Event families the panel granted. */
   intents: Intent[];
   /** ICE servers to use for voice. */
   iceServers: IceServer[];
   /** Effective rate limits. */
-  limites: Limits;
+  limits?: Limits;
+  /** @deprecated Old contract name. */
+  limites?: Limits;
 }
 
 /** Response of `POST /api/bots/session`: a short-lived gateway credential. */
 export interface Session {
   /** The session token, sent on `identify` and on message requests. */
-  sessao: string;
+  session?: string;
+  /** @deprecated Old contract name. */
+  sessao?: string;
   /** Expiry as a Unix timestamp in milliseconds. */
-  expiraEm: number;
+  expiresAt?: number;
+  /** @deprecated Old contract name. */
+  expiraEm?: number;
   /** Gateway endpoint and cadence to use with this session. */
-  gateway: { versao: number; url: string; heartbeatMs: number };
+  gateway: { version?: number; versao?: number; url: string; heartbeatMs: number };
 }
 
 /** A file attached to a message. */
 export interface MessageAttachment {
   /** Original file name, as uploaded. */
-  nome: string;
+  name?: string;
+  /** @deprecated Old contract name. */
+  nome?: string;
   /** MIME type. */
   mime: string;
   /** Size in bytes. */
-  tamanho: number;
+  size?: number;
+  /** @deprecated Old contract name. */
+  tamanho?: number;
   /** Absolute URL to download the file. */
   url: string;
 }
@@ -94,11 +124,17 @@ export interface LinkPreview {
   /** URL the preview was built from. */
   url: string;
   /** Page title, when the server could read one. */
-  titulo: string | null;
+  title?: string | null;
+  /** @deprecated Old contract name. */
+  titulo?: string | null;
   /** Page description, when available. */
-  descricao: string | null;
+  description?: string | null;
+  /** @deprecated Old contract name. */
+  descricao?: string | null;
   /** Preview image URL, when available. */
-  imagem: string | null;
+  image?: string | null;
+  /** @deprecated Old contract name. */
+  imagem?: string | null;
   /** Site name (host) shown next to the preview. */
   site: string;
 }
@@ -106,7 +142,9 @@ export interface LinkPreview {
 /** Voice room someone is in, as reported by the server. */
 export interface VoiceRoom {
   code: string;
-  nome: string;
+  name?: string;
+  /** @deprecated Old contract name. */
+  nome?: string;
 }
 
 /** A message, as delivered by `message.created` and returned by the send routes. */
@@ -114,32 +152,56 @@ export interface Message {
   /** Message id, unique inside the channel. */
   id: string;
   /** Code of the channel the message belongs to. */
+  room?: string;
+  /** @deprecated Old contract name. */
   sala?: string;
   /** Display name of the author. */
-  autor: string;
+  author?: string;
+  /** @deprecated Old contract name. */
+  autor?: string;
   /** Author id, used to tell the bot's own messages apart. */
+  authorId?: string | null;
+  /** @deprecated Old contract name. */
   autorId?: string | null;
   /** `true` when the author is a bot — this one included. */
-  autorBot: boolean;
+  authorIsBot?: boolean;
+  /** @deprecated Old contract name. */
+  autorBot?: boolean;
   /**
    * Voice room the author was in when the message was sent (`null` = not in
    * voice). Only on `message.created`/`mention` — it is a snapshot, so it is
    * absent from the history.
    */
+  authorVoice?: VoiceRoom | null;
+  /** @deprecated Old contract name. */
   autorVoz?: VoiceRoom | null;
   /** Kind of payload the message carries. */
+  kind?: "texto" | "arquivo" | "voz";
+  /** @deprecated Old contract name. */
   tipo?: "texto" | "arquivo" | "voz";
   /** Text content; `null` for attachments without a caption. */
-  texto: string | null;
+  text?: string | null;
+  /** @deprecated Old contract name. */
+  texto?: string | null;
   /** Creation time as a Unix timestamp in milliseconds. */
-  criadaEm: number;
+  createdAt?: number;
+  /** @deprecated Old contract name. */
+  criadaEm?: number;
   /** When the message was pinned, if it was. */
+  pinnedAt?: number | null;
+  /** @deprecated Old contract name. */
   fixadaEm?: number | null;
   /** Who pinned the message. */
+  pinnedBy?: string | null;
+  /** @deprecated Old contract name. */
   fixadaPor?: string | null;
-  /** Attachment, when `tipo` is `arquivo` or `voz`. */
+  /** Attachment, when `kind` is `arquivo` or `voz`. */
+  attachment?: MessageAttachment | null;
+  /** @deprecated Old contract name. */
   arquivo?: MessageAttachment | null;
   /** Resolved link preview, when the message contains a link. */
+  preview?: LinkPreview | null;
+  /** @deprecated Old contract name. */
   previa?: LinkPreview | null;
 }
 
@@ -209,9 +271,9 @@ export type BotButton = IconButton | TextButton;
 /** A command announced on `identify`, used by the client's autocomplete. */
 export interface AnnouncedCommand {
   /** Command name, without the channel prefix (e.g. `"tocar"`). */
-  nome: string;
+  name: string;
   /** Short, human-readable summary shown next to the suggestion. */
-  descricao?: string;
+  description?: string;
 }
 
 /** Someone else in the voice room. */

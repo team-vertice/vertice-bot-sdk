@@ -368,7 +368,7 @@ export class Gateway {
     const ws = this.#ws;
     if (!ws || ws.readyState !== OPEN)
       throw new Error("The gateway is not connected.");
-    ws.send(JSON.stringify({ op: 4, d: { tipo: type, ...data } }));
+    ws.send(JSON.stringify({ op: 4, d: { kind: type, ...data } }));
   }
 
   /**

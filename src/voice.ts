@@ -319,7 +319,7 @@ export class Voice {
       this.#pendingJoin = { resolve, reject, timer };
     });
     try {
-      this.#bot.act("voz.entrar", { code: code.toUpperCase() });
+      this.#bot.act("voice.join", { channel: code.toUpperCase() });
     } catch (error) {
       // With no gateway connected there is nothing to wait for: fail now
       // instead of leaving the caller hanging until the timeout.
@@ -330,7 +330,7 @@ export class Voice {
 
   /** Leaves the voice room, if the bot is in one. */
   leave(): void {
-    if (this.#channel) this.#bot.act("voz.sair");
+    if (this.#channel) this.#bot.act("voice.leave");
   }
 
   /**
@@ -353,7 +353,7 @@ export class Voice {
   /** Tells the server the bot is (or is not) publishing, so clients show it. */
   #announceBroadcast(publishing: boolean): void {
     try {
-      this.#bot.act("voz.presenca", { transmitindo: publishing });
+      this.#bot.act("voice.presence", { streaming: publishing });
     } catch (error) {
       this.#log(`voice: broadcast presence failed: ${messageOf(error)}`);
     }
