@@ -319,7 +319,10 @@ export class Voice {
       this.#pendingJoin = { resolve, reject, timer };
     });
     try {
-      this.#bot.act("voice.join", { channel: code.toUpperCase() });
+      // `channel` is the English contract name; `code` keeps compatibility
+      // with servers from before the rename.
+      const channel = code.toUpperCase();
+      this.#bot.act("voice.join", { channel, code: channel });
     } catch (error) {
       // With no gateway connected there is nothing to wait for: fail now
       // instead of leaving the caller hanging until the timeout.
