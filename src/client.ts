@@ -4,6 +4,7 @@ import { ApiError, Http } from "./http.js";
 import { Gateway, type GatewayState } from "./gateway.js";
 import type {
   TextChannel,
+  VoiceChannel,
   BotButton,
   AnnouncedCommand,
   Discovery,
@@ -114,10 +115,24 @@ export class Bot {
 
   /** Channels granted to the bot, or `null` before {@link start}. */
   get channels(): Discovery["channels"] | null {
-    if (!this.#discovery) return null;
-    return this.#discovery.channels ?? (this.#discovery.canais
-      ? { text: this.#discovery.canais.texto, voice: this.#discovery.canais.voz }
-      : null);
+    const discovery = this.#discovery;
+    if (!discovery) return null;
+    // The English contract calls them `text`/`voice`; the deprecated one calls
+    // them `texto`/`voz`. Accept whichever the server sent, so a bot talks to
+    // both an old and a new server.
+    const channels = (discovery.channels ?? discovery.canais) as
+      | {
+          text?: TextChannel[];
+          voice?: VoiceChannel[];
+          texto?: TextChannel[];
+          voz?: VoiceChannel[];
+        }
+      | undefined;
+    if (!channels) return null;
+    return {
+      text: channels.text ?? channels.texto ?? discovery.canais?.texto ?? [],
+      voice: channels.voice ?? channels.voz ?? discovery.canais?.voz ?? [],
+    };
   }
 
   /** ICE servers from discovery (the bot's voice uses the same ones). */
