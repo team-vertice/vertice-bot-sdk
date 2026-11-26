@@ -62,11 +62,11 @@ async function joinAsPerson() {
 
 const SVG = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
 const BUTTONS = [
-  { action: "tocar", Icone: SVG, actionText: "Tocar", styles: "background:#1f2937;color:#c7f277" },
+  { action: "tocar", icon: SVG, actionText: "Tocar", styles: "background:#1f2937;color:#c7f277" },
   {
-    texto: "interactive text example [abrir] and more [fechar]",
+    text: "interactive text example [abrir] and more [fechar]",
     actions: {
-      abrir: { action: "pedir", Icone: SVG, actionText: "Pedir" },
+      abrir: { action: "pedir", icon: SVG, actionText: "Pedir" },
       fechar: { action: "encerrar", actionText: "Encerrar" },
     },
   },
@@ -124,7 +124,7 @@ try {
   const click = await waitFor(() => clicks[0], 10_000, "the interaction.created on the bot");
   check(
     "the click reaches the bot with the action and the author",
-    click.action === "tocar" && click.autor === "maicon" && click.sala === "PATIO",
+    click.action === "tocar" && click.author === "maicon" && click.room === "PATIO",
     JSON.stringify(click),
   );
 
@@ -137,7 +137,7 @@ try {
 
   // Swapping the buttons live: the room is notified without reconnecting.
   const before = person.received.length;
-  bot.buttons([{ action: "pular", Icone: SVG, actionText: "Pular" }]);
+  bot.buttons([{ action: "pular", icon: SVG, actionText: "Pular" }]);
   const updated = await waitFor(
     () =>
       person.received

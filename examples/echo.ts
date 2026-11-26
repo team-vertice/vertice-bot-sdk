@@ -26,14 +26,14 @@ const bot = new Bot({
 
 /** Prints who the bot is and which channels it is actually listening to. */
 bot.on("ready", (data) => {
-  console.log(`ready: @${data.bot.usuario}, listening to ${data.ouvindo.join(", ") || "nothing"}`);
+  console.log(`ready: @${data.bot.username}, listening to ${data.listening.join(", ") || "nothing"}`);
 });
 
 /** Logs every message that is not the bot's own. */
 bot.on("message.created", (message) => {
   // Without this filter the bot would talk to itself forever.
-  if (message.autorBot) return;
-  console.log(`${message.autor}: ${message.texto ?? "(no text)"}`);
+  if (message.authorIsBot) return;
+  console.log(`${message.author}: ${message.text ?? "(no text)"}`);
 });
 
 // `!eco <text>` returns the text; `!ping` answers pong.
@@ -45,8 +45,8 @@ bot.command("ping", { descricao: "answers pong" }, async ({ reply }) => {
 
 /** Answers when someone calls the bot with `@login`/`@display`. */
 bot.on("mention", async (message) => {
-  if (message.autorBot) return;
-  await bot.send(message.sala ?? "PATIO", `you called me, ${message.autor}?`);
+  if (message.authorIsBot) return;
+  await bot.send(message.room ?? "PATIO", `you called me, ${message.author}?`);
 });
 
 /** `!eco <text>` repeats whatever came after the command. */
@@ -55,7 +55,7 @@ bot.command("eco", { descricao: "repeats whatever came after the command" }, asy
 });
 
 await bot.start();
-console.log(`connected as @${bot.bot?.usuario}`);
+console.log(`connected as @${bot.bot?.username}`);
 
 // Close the gateway on Ctrl-C / SIGTERM instead of leaving the socket open.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

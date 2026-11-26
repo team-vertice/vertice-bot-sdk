@@ -122,11 +122,11 @@ export interface VoiceEntry {
   /** Channel code the bot joined. */
   code: string;
   /** Channel name. */
-  nome: string;
+  name: string;
   /** The bot's id in the room (it settles the crossed offer). */
-  eu: string;
+  self: string;
   /** Peers that were already in the room. */
-  peers: { id: string; nome: string; bot?: boolean }[];
+  peers: { id: string; name: string; bot?: boolean }[];
 }
 
 /** How long {@link Voice.join} waits for the server's `voice.joined`. */
@@ -218,7 +218,7 @@ export class Voice {
     this.#video = options.videoTrack ?? null;
 
     bot.on("voice.joined", (entry) => {
-      this.#selfId = entry.eu;
+      this.#selfId = entry.self;
       this.#channel = entry.code;
       this.#log(`voice: in ${entry.code} with ${entry.peers.length} peer(s)`);
       this.#resolveJoin(entry);
@@ -228,13 +228,13 @@ export class Voice {
       if (this.#video) this.#announceBroadcast(true);
       for (const peer of entry.peers) void this.#offer(peer.id);
     });
-    bot.on("voice.left", ({ code, motivo }) => {
-      this.#log(`voice: left ${code} (${motivo})`);
+    bot.on("voice.left", ({ code, reason }) => {
+      this.#log(`voice: left ${code} (${reason})`);
       this.#channel = null;
       this.#closeAll();
     });
-    bot.on("voice.peer.joined", ({ id, nome }) => {
-      this.#log(`voice: ${nome} joined`);
+    bot.on("voice.peer.joined", ({ id, name }) => {
+      this.#log(`voice: ${name} joined`);
       void this.#offer(id);
     });
     bot.on("voice.peer.left", ({ id }) => {
@@ -242,11 +242,11 @@ export class Voice {
       this.#connections.delete(id);
       this.#candidates.delete(id);
     });
-    bot.on("voice.signal", ({ de, signal }) => {
-      void this.#onSignal(de, signal);
+    bot.on("voice.signal", ({ from, signal }) => {
+      void this.#onSignal(from, signal);
     });
-    bot.on("error", ({ codigo, mensagem }) => {
-      if (codigo === "canal" || codigo === "voz") this.#failJoin(mensagem);
+    bot.on("error", ({ code, message }) => {
+      if (code === "canal" || code === "voz") this.#failJoin(message);
     });
     // Reconnecting takes a new seat on the server: the previous room is released
     // in the gateway's close handler and `voice.left` never arrives (the socket
@@ -624,13 +624,13 @@ export class Voice {
   /**
    * Sends a raw signal to a peer through the gateway.
    *
-   * The payload keys (`para`, `signal`) are the server contract's.
+   * The payload keys (`to`, `signal`) are the server contract's.
    *
    * @param peerId Destination peer.
    * @param signal Signal payload.
    */
   #send(peerId: string, signal: VoiceSignal): void {
-    this.#bot.act("voice.signal", { para: peerId, signal });
+    this.#bot.act("voice.signal", { to: peerId, signal });
   }
 
   /** Closes every peer connection the bot currently has open. */

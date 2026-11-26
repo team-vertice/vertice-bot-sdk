@@ -47,14 +47,14 @@ const stopTone = playTone({
 
 /** Logs messages so the operator can see the channel while testing voice. */
 bot.on("message.created", (message) => {
-  if (message.autorBot) return;
-  console.log(`${message.autor}: ${message.texto ?? "(no text)"}`);
+  if (message.authorIsBot) return;
+  console.log(`${message.author}: ${message.text ?? "(no text)"}`);
 });
 
 /**
  * `!entrar` joins the voice room and starts publishing the tone. `!entrar ROOM`
  * picks a room; without an argument it joins the room the caller is already in
- * (`autorVoz` comes in the message event), falling back to `VERTICE_CHANNEL`.
+ * (`authorVoice` comes in the message event), falling back to `VERTICE_CHANNEL`.
  */
 bot.command(
   "entrar",
@@ -62,10 +62,10 @@ bot.command(
   async ({ message, args, reply }) => {
     if (voice.channel) return void (await reply(`already in ${voice.channel}`));
     const destination =
-      args[0]?.toUpperCase() ?? message.autorVoz?.code ?? CHANNEL;
+      args[0]?.toUpperCase() ?? message.authorVoice?.code ?? CHANNEL;
     try {
       const entry = await voice.join(destination);
-      await reply(`on air in ${entry.nome} with ${entry.peers.length} peer(s)`);
+      await reply(`on air in ${entry.name} with ${entry.peers.length} peer(s)`);
     } catch (error) {
       await reply(
         `could not join: ${error instanceof Error ? error.message : error}`,
@@ -85,10 +85,10 @@ bot.command(
 );
 
 /** Logs peers as they join the room. */
-bot.on("voice.peer.joined", ({ nome }) => console.log(`${nome} joined`));
+bot.on("voice.peer.joined", ({ name }) => console.log(`${name} joined`));
 
 await bot.start();
-console.log(`connected as @${bot.bot?.usuario}; use !entrar to go on air`);
+console.log(`connected as @${bot.bot?.username}; use !entrar to go on air`);
 
 /** Stops the tone, leaves the room, closes the gateway and the transport. */
 const shutdown = async () => {

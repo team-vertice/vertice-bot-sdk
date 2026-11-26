@@ -372,13 +372,13 @@ const cardButtons = (): BotButton[] => {
     voice.video
       ? {
           action: "tv.parar",
-          Icone: ICON_STOP,
+          icon: ICON_STOP,
           actionText: "Parar",
           styles: "background:#7f1d1d;color:#fff",
         }
       : {
           action: "tv.ligar",
-          Icone: ICON_BROADCAST,
+          icon: ICON_BROADCAST,
           actionText: "Transmitir",
           styles: "background:#1f2937;color:#c7f277",
         },
@@ -386,29 +386,29 @@ const cardButtons = (): BotButton[] => {
   if (voice.channel)
     list.push({
       action: "tv.sair",
-      Icone: ICON_LEAVE,
+      icon: ICON_LEAVE,
       actionText: "Sair",
       styles: "background:#111827;color:#e5e7eb",
     });
 
   list.push({
-    texto: cardContent,
+    text: cardContent,
     actions: {
       bnt1: {
         action: "modal.text2",
-        Icone: RIGHTARROW,
+        icon: RIGHTARROW,
         actionText: "Avançar",
         styles: "background:#1f2937;color:#c7f277",
       },
 
       bnt2: {
         action: "modal.text1",
-        Icone: LEFTARROW,
+        icon: LEFTARROW,
         actionText: "Voltar",
         styles: "background:#7f1d1d;color:#fff",
       },
     },
-    Icone: POPUP,
+    icon: POPUP,
   });
   return list;
 };
@@ -466,7 +466,7 @@ bot.command(
   "tv",
   { descricao: "joins voice and broadcasts a test picture and sound" },
   async ({ message, args, reply }) => {
-    const target = args[0]?.toUpperCase() ?? message.autorVoz?.code ?? CHANNEL;
+    const target = args[0]?.toUpperCase() ?? message.authorVoice?.code ?? CHANNEL;
     try {
       await reply(onAirMessage(await goOnAir(target)));
     } catch (error) {
@@ -512,25 +512,25 @@ bot.command(
 
 // Losing the room (access revoked, `!sair`, reconnection) must not leave timers
 // running forever: the media sources run only while there is a room.
-bot.on("voice.left", ({ code, motivo }) => {
+bot.on("voice.left", ({ code, reason }) => {
   stopBroadcast();
   updateButtons();
-  console.log(`[tv] left ${code} (${motivo}); picture and sound stopped`);
+  console.log(`[tv] left ${code} (${reason}); picture and sound stopped`);
 });
 
 /**
  * Card buttons: the same actions as the text commands, without the prefix.
- * `autorVoz` tells where the clicker is, so `Transmitir` brings the TV to that
- * room; `sala` is the text channel used for the reply.
+ * `authorVoice` tells where the clicker is, so `Transmitir` brings the TV to that
+ * room; `room` is the text channel used for the reply.
  */
-bot.on("interaction.created", async ({ action, autor, sala, autorVoz }) => {
-  const channel = sala ?? CHANNEL;
-  console.log(`[tv] ${autor ?? "someone"} clicked ${action}`);
+bot.on("interaction.created", async ({ action, author, room, authorVoice }) => {
+  const channel = room ?? CHANNEL;
+  console.log(`[tv] ${author ?? "someone"} clicked ${action}`);
   try {
     if (action === "tv.ligar") {
       await bot.send(
         channel,
-        onAirMessage(await goOnAir(autorVoz?.code ?? CHANNEL)),
+        onAirMessage(await goOnAir(authorVoice?.code ?? CHANNEL)),
       );
     } else if (action === "tv.parar") {
       await bot.send(channel, (await takeOffAir()) ? STOPPED : ALREADY_STOPPED);
@@ -562,8 +562,8 @@ bot.onStateChange(() => updateButtons());
 
 /** Logs messages so the operator can see the channel while testing the picture. */
 bot.on("message.created", (message) => {
-  if (message.autorBot) return;
-  console.log(`${message.autor}: ${message.texto ?? "(no text)"}`);
+  if (message.authorIsBot) return;
+  console.log(`${message.author}: ${message.text ?? "(no text)"}`);
 });
 
 // The card only exists inside the voice room, so the buttons are only reachable
@@ -572,7 +572,7 @@ bot.on("message.created", (message) => {
 updateButtons();
 await bot.start();
 console.log(
-  `connected as @${bot.bot?.usuario}; use !tv or the card buttons to publish ` +
+  `connected as @${bot.bot?.username}; use !tv or the card buttons to publish ` +
     `the ${width}×${height} pattern at ${framesPerSecond} fps with a ${BEEP_TONE} Hz beep`,
 );
 try {

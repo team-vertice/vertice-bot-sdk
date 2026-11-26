@@ -102,8 +102,8 @@ function build(extra = {}) {
     heartbeatMs: 30_000,
     commands: [],
     session: async () => ({
-      sessao: "s",
-      expiraEm: Date.now() + 3_600_000,
+      session: "s",
+      expiresAt: Date.now() + 3_600_000,
       gateway: {},
     }),
     onEvent: () => {},

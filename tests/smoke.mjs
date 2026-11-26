@@ -94,60 +94,60 @@ a.on("message.deleted", (d) => deletedA.push(d));
 a.on("mention", (m) => mentionsA.push(m));
 a.on("ready", (d) => readyA.push(d));
 let lastReply = null;
-a.command("ping", { descricao: "responde pong" }, async ({ reply }) => {
+a.command("ping", { description: "responds pong" }, async ({ reply }) => {
   lastReply = await reply("pong");
 });
 
 try {
   await a.start();
   await b.start();
-  assert.equal(a.bot?.usuario, "eco");
+  assert.equal(a.bot?.username, "eco");
   assert.equal(a.state, "ready");
-  assert.deepEqual(a.channels?.texto.map((c) => c.code), ["PATIO"]);
+  assert.deepEqual(a.channels?.text.map((c) => c.code), ["PATIO"]);
 
   // B sends the command; A receives it as a bot message and replies.
   const command = await b.send("PATIO", "!ping");
-  assert.equal(command.texto, "!ping");
-  assert.equal(command.autorBot, true);
+  assert.equal(command.text, "!ping");
+  assert.equal(command.authorIsBot, true);
 
-  const seenByA = await waitFor(receivedA, (m) => m.texto === "!ping");
-  assert.equal(seenByA.autorId, createdB.bot.id, "A recognises the bot author");
-  assert.equal(seenByA.sala, "PATIO");
+  const seenByA = await waitFor(receivedA, (m) => m.text === "!ping");
+  assert.equal(seenByA.authorId, createdB.bot.id, "A recognises the bot author");
+  assert.equal(seenByA.room, "PATIO");
 
   // The reply exists and belongs to bot A — but it does not come back as an
   // event: the channel has a `!` prefix, so only messages that start with it
   // are delivered to the bot.
   await waitFor([() => lastReply], (fn) => fn() !== null);
-  assert.equal(lastReply.texto, "pong");
-  assert.equal(lastReply.sala, "PATIO");
-  assert.equal(lastReply.autorBot, true);
+  assert.equal(lastReply.text, "pong");
+  assert.equal(lastReply.room, "PATIO");
+  assert.equal(lastReply.authorIsBot, true);
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(receivedB.filter((m) => m.texto === "pong").length, 0);
-  assert.equal(receivedA.filter((m) => m.texto === "pong").length, 0);
+  assert.equal(receivedB.filter((m) => m.text === "pong").length, 0);
+  assert.equal(receivedA.filter((m) => m.text === "pong").length, 0);
 
   // A does not run its own commands: exactly one "pong" in the history.
   const history = await a.history("PATIO");
-  assert.equal(history.mensagens.filter((m) => m.texto === "pong").length, 1);
+  assert.equal(history.messages.filter((m) => m.text === "pong").length, 1);
 
   // Deleting the command (B's) reaches A as `message.deleted`.
   await b.delete("PATIO", command.id);
   const deleted = await waitFor(deletedA, (d) => d.id === command.id);
-  assert.equal(deleted.sala, "PATIO");
+  assert.equal(deleted.room, "PATIO");
 
   // What the bot announces goes in `identify`: the client uses it for autocomplete.
   const ready = readyA[0];
   assert.ok(ready, "the ready event must have arrived");
-  assert.deepEqual(ready.comandos, [
-    { nome: "ping", descricao: "responde pong" },
+  assert.deepEqual(ready.commands, [
+    { name: "ping", description: "responds pong" },
   ]);
 
   // ---- mention: in a channel with a prefix, `@eco` arrives even without the `!`
   await b.send("PATIO", "@eco are you there");
-  const called = await waitFor(mentionsA, (m) => m.texto === "@eco are you there");
-  assert.equal(called.autorId, createdB.bot.id);
-  assert.equal(called.sala, "PATIO");
+  const called = await waitFor(mentionsA, (m) => m.text === "@eco are you there");
+  assert.equal(called.authorId, createdB.bot.id);
+  assert.equal(called.room, "PATIO");
   assert.equal(
-    receivedA.filter((m) => m.texto === "@eco are you there").length,
+    receivedA.filter((m) => m.text === "@eco are you there").length,
     0,
     "a channel with a prefix does not deliver the plain message, only the mention",
   );
@@ -155,14 +155,14 @@ try {
   // ---- voice message: audio generated, sent and downloaded back
   const wav = toneWav({ seconds: 0.3, frequency: 440 });
   const note = await a.sendVoice("PATIO", wav, { name: "recado.wav" });
-  assert.equal(note.tipo, "voz");
-  assert.equal(note.arquivo.mime, "audio/wav");
-  assert.equal(note.arquivo.tamanho, wav.length);
+  assert.equal(note.kind, "voz");
+  assert.equal(note.attachment.mime, "audio/wav");
+  assert.equal(note.attachment.size, wav.length);
 
-  const inHistory = (await b.history("PATIO")).mensagens.find((m) => m.id === note.id);
-  assert.equal(inHistory.tipo, "voz", "the voice message stays in the history");
+  const inHistory = (await b.history("PATIO")).messages.find((m) => m.id === note.id);
+  assert.equal(inHistory.kind, "voz", "the voice message stays in the history");
 
-  const downloaded = await fetch(new URL(note.arquivo.url, `http://127.0.0.1:${server.port}`));
+  const downloaded = await fetch(new URL(note.attachment.url, `http://127.0.0.1:${server.port}`));
   assert.equal(downloaded.status, 200);
   const bytes = new Uint8Array(await downloaded.arrayBuffer());
   assert.deepEqual(bytes, wav, "the audio comes back the same as it was sent");

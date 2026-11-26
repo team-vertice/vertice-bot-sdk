@@ -115,24 +115,7 @@ export class Bot {
 
   /** Channels granted to the bot, or `null` before {@link start}. */
   get channels(): Discovery["channels"] | null {
-    const discovery = this.#discovery;
-    if (!discovery) return null;
-    // The English contract calls them `text`/`voice`; the deprecated one calls
-    // them `texto`/`voz`. Accept whichever the server sent, so a bot talks to
-    // both an old and a new server.
-    const channels = (discovery.channels ?? discovery.canais) as
-      | {
-          text?: TextChannel[];
-          voice?: VoiceChannel[];
-          texto?: TextChannel[];
-          voz?: VoiceChannel[];
-        }
-      | undefined;
-    if (!channels) return null;
-    return {
-      text: channels.text ?? channels.texto ?? discovery.canais?.texto ?? [],
-      voice: channels.voice ?? channels.voz ?? discovery.canais?.voz ?? [],
-    };
+    return this.#discovery?.channels ?? null;
   }
 
   /** ICE servers from discovery (the bot's voice uses the same ones). */
@@ -174,7 +157,7 @@ export class Bot {
   async start(): Promise<this> {
     this.#discovery = await this.#http.discover();
     this.#log(
-      `connecting as @${this.#discovery.bot.username ?? this.#discovery.bot.usuario} (${(this.#discovery.channels?.text ?? this.#discovery.canais?.texto ?? []).length} text channel(s))`,
+      `connecting as @${this.#discovery.bot.username} (${(this.#discovery.channels?.text ?? []).length} text channel(s))`,
     );
     this.#session = await this.#http.openSession();
     this.#gateway = new Gateway({
@@ -214,7 +197,7 @@ export class Bot {
    */
   async #validSession(): Promise<Session> {
     const current = this.#session;
-    if (current && (current.expiresAt ?? current.expiraEm ?? 0) - RENEW_BEFORE_MS > Date.now())
+    if (current && (current.expiresAt ?? 0) - RENEW_BEFORE_MS > Date.now())
       return current;
     this.#session = await this.#http.openSession();
     return this.#session;
@@ -393,9 +376,9 @@ export class Bot {
   }
 
   /** Registered commands, in registration order (handy in a `!help` command). */
-  get commands(): { nome: string; descricao?: string }[] {
+  get commands(): { name: string; description?: string }[] {
     return this.#commands.map(({ name, description }) =>
-      description ? { nome: name, descricao: description } : { nome: name },
+      description ? { name, description } : { name },
     );
   }
 
@@ -408,16 +391,16 @@ export class Bot {
    * @param message The `message.created` payload that just arrived.
    */
   #maybeRunCommand(message: Events["message.created"]): void {
-    const messageText = message.text ?? message.texto;
-    const messageRoom = message.room ?? message.sala;
-    const messageAuthorIsBot = message.authorIsBot ?? message.autorBot;
-    const messageAuthorId = message.authorId ?? message.autorId;
+    const messageText = message.text;
+    const messageRoom = message.room;
+    const messageAuthorIsBot = message.authorIsBot;
+    const messageAuthorId = message.authorId;
     if (!messageText || !messageRoom) return;
     // The bot does not run its own commands: otherwise `!eco !eco …` would loop.
     if (messageAuthorIsBot && messageAuthorId === this.#discovery?.bot.id) return;
     // `*` is the wildcard: the bot was granted every text channel, including
     // the ones created after the discovery.
-    const channels = this.#discovery?.channels?.text ?? this.#discovery?.canais?.texto ?? [];
+    const channels = this.#discovery?.channels?.text ?? [];
     const channel =
       channels.find((c) => c.code === messageRoom) ??
       channels.find((c) => c.code === "*");
@@ -426,7 +409,7 @@ export class Bot {
     // message. Replying (and deleting) must use the room, never the wildcard.
     const room = channel.code === "*" ? messageRoom : channel.code;
     const text = messageText.trim();
-    const prefix = channel.prefix ?? channel.prefixo ?? null;
+    const prefix = channel.prefix ?? null;
     // Without a channel prefix, the command is simply the first token ("tocar x").
     const withoutPrefix =
       prefix && text.startsWith(prefix) ? text.slice(prefix.length) : text;
@@ -448,7 +431,7 @@ export class Bot {
       rest: withoutPrefix.slice(first.length).trim(),
       reply: (answer) => this.send(room, answer),
       deleteMessage: () =>
-        this.#http.delete(room, message.id, this.#session?.sessao),
+        this.#http.delete(room, message.id, this.#session?.session),
     };
     Promise.resolve(command.run(context)).catch((error: Error) =>
       this.#log(`command ${command.name} failed: ${error.message}`),
@@ -469,7 +452,7 @@ export class Bot {
    * @throws {ApiError} When the bot cannot post in the channel.
    */
   send(channel: string, text: string): Promise<Message> {
-    return this.#http.send(channel.toUpperCase(), text, this.#session?.sessao);
+    return this.#http.send(channel.toUpperCase(), text, this.#session?.session);
   }
 
   /**
@@ -490,8 +473,8 @@ export class Bot {
     return this.#http.sendFile(channel.toUpperCase(), audio, {
       name: options.name ?? "recado.wav",
       mime: options.mime ?? "audio/wav",
-      kind: "voz",
-      session: this.#session?.sessao,
+      kind: "voice",
+      session: this.#session?.session,
     });
   }
 
@@ -500,7 +483,7 @@ export class Bot {
    *
    * @param channel Channel code.
    * @param content File bytes.
-   * @param options File name and MIME type; defaults to `arquivo` /
+   * @param options File name and MIME type; defaults to `file` /
    * `application/octet-stream`.
    * @returns The message the server created.
    * @throws {ApiError} When the upload fails.
@@ -513,8 +496,8 @@ export class Bot {
     return this.#http.sendFile(channel.toUpperCase(), content, {
       name: options.name ?? "arquivo",
       mime: options.mime ?? "application/octet-stream",
-      kind: "arquivo",
-      session: this.#session?.sessao,
+      kind: "file",
+      session: this.#session?.session,
     });
   }
 
@@ -529,7 +512,7 @@ export class Bot {
   history(channel: string, before?: number) {
     return this.#http.history(channel.toUpperCase(), {
       ...(before ? { before } : {}),
-      session: this.#session?.sessao,
+      session: this.#session?.session,
     });
   }
 
@@ -541,7 +524,7 @@ export class Bot {
    * @throws {ApiError} When the message is not the bot's or is already gone.
    */
   delete(channel: string, id: string): Promise<void> {
-    return this.#http.delete(channel.toUpperCase(), id, this.#session?.sessao);
+    return this.#http.delete(channel.toUpperCase(), id, this.#session?.session);
   }
 
   /**

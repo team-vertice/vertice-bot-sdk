@@ -144,10 +144,10 @@ const waitForSignal = async (bot, probe, ms = 1000) => {
 {
   // The bot offers: `sdp` for the bot contract, `description` for the browser.
   const { bot, transport, logs } = fakeVoice();
-  bot.emit("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
-  bot.emit("voice.peer.joined", { id: "pessoa-1", nome: "Ana" });
+  bot.emit("voice.joined", { code: "PATIO", name: "Pátio", self: "bot:1", peers: [] });
+  bot.emit("voice.peer.joined", { id: "pessoa-1", name: "Ana" });
   const offer = await waitForSignal(bot, (signal) => signal.signal.type === "offer");
-  assert.equal(offer.para, "pessoa-1");
+  assert.equal(offer.to, "pessoa-1");
   assert.equal(offer.signal.sdp, "v=0 bot offer", "the bot contract stays on `sdp`");
   assert.equal(
     offer.signal.description?.sdp,
@@ -170,7 +170,7 @@ const waitForSignal = async (bot, probe, ms = 1000) => {
   // The client offers in the browser format: the bot has to answer.
   const { bot, transport, logs } = fakeVoice();
   bot.emit("voice.signal", {
-    de: "pessoa-2",
+    from: "pessoa-2",
     signal: {
       type: "offer",
       description: { type: "offer", sdp: "v=0 browser offer" },
@@ -180,7 +180,7 @@ const waitForSignal = async (bot, probe, ms = 1000) => {
     bot,
     (signal) => signal.signal.type === "answer",
   );
-  assert.equal(answer.para, "pessoa-2");
+  assert.equal(answer.to, "pessoa-2");
   assert.equal(answer.signal.sdp, "v=0 bot answer");
   assert.equal(answer.signal.description?.sdp, "v=0 bot answer");
   assert.equal(
@@ -194,10 +194,10 @@ const waitForSignal = async (bot, probe, ms = 1000) => {
 {
   // The browser's answer also arrives in `description`.
   const { bot, transport, logs } = fakeVoice();
-  bot.emit("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
-  bot.emit("voice.peer.joined", { id: "pessoa-3", nome: "Bia" });
+  bot.emit("voice.joined", { code: "PATIO", name: "Pátio", self: "bot:1", peers: [] });
+  bot.emit("voice.peer.joined", { id: "pessoa-3", name: "Bia" });
   bot.emit("voice.signal", {
-    de: "pessoa-3",
+    from: "pessoa-3",
     signal: {
       type: "answer",
       description: { type: "answer", sdp: "v=0 browser answer" },
@@ -226,8 +226,8 @@ console.log(
   // when the socket closes). `voice.channel` must go back to null, otherwise
   // `join` answers "already in …" forever.
   const { bot, transport, voice } = fakeVoice();
-  bot.emit("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
-  bot.emit("voice.peer.joined", { id: "pessoa-4", nome: "Caio" });
+  bot.emit("voice.joined", { code: "PATIO", name: "Pátio", self: "bot:1", peers: [] });
+  bot.emit("voice.peer.joined", { id: "pessoa-4", name: "Caio" });
   assert.equal(voice.channel, "PATIO");
   assert.equal(transport.connections.length, 1);
   bot.setState("reconnecting");
@@ -236,7 +236,7 @@ console.log(
 
   // And joining again works.
   const entry = voice.join("PATIO");
-  bot.emit("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:2", peers: [] });
+  bot.emit("voice.joined", { code: "PATIO", name: "Pátio", self: "bot:2", peers: [] });
   assert.equal((await entry).code, "PATIO");
   assert.equal(voice.channel, "PATIO");
 }
@@ -250,7 +250,7 @@ console.log("Reconnection: the voice seat is released and `join` works again");
   const first = voice.join("PATIO").then(() => "ok", (error) => error.message);
   const second = voice.join("PATIO").then(() => "ok", (error) => error.message);
   assert.equal(await first, "Another voice join was requested before this one.");
-  bot.emit("voice.joined", { code: "PATIO", nome: "Pátio", eu: "bot:1", peers: [] });
+  bot.emit("voice.joined", { code: "PATIO", name: "Pátio", self: "bot:1", peers: [] });
   assert.equal(await second, "ok");
 }
 

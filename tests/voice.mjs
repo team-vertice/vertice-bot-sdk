@@ -95,7 +95,7 @@ try {
 
   const entryA = await voiceA.join("PATIO");
   assert.equal(entryA.code, "PATIO");
-  assert.equal(entryA.eu, `bot:${createdA.bot.id}`);
+  assert.equal(entryA.self, `bot:${createdA.bot.id}`);
   assert.deepEqual(entryA.peers, []);
   assert.equal(voiceA.channel, "PATIO");
 
@@ -116,14 +116,14 @@ try {
     `a bot cannot receive media (got: ${received.length})`,
   );
 
-  // `autorVoz`: whoever writes from inside voice already says which room they are in.
+  // `authorVoice`: whoever writes from inside voice already says which room they are in.
   await a.send("PATIO", "hi from the voice room");
   const fromVoice = await waitFor(
-    () => messagesOnB.find((m) => m.texto === "hi from the voice room"),
+    () => messagesOnB.find((m) => m.text === "hi from the voice room"),
     5_000,
     "A's message on B",
   );
-  assert.deepEqual(fromVoice.autorVoz, { code: "PATIO", nome: "Pátio" });
+  assert.deepEqual(fromVoice.authorVoice, { code: "PATIO", name: "Pátio" });
 
   // Outside voice, the field comes back null (it is a snapshot, not history).
   voiceB.leave();
@@ -131,11 +131,11 @@ try {
   await new Promise((r) => setTimeout(r, 100));
   await b.send("PATIO", "now from outside");
   const fromOutside = await waitFor(
-    () => messagesOnB.find((m) => m.texto === "now from outside"),
+    () => messagesOnB.find((m) => m.text === "now from outside"),
     5_000,
     "B's message on B itself",
   );
-  assert.equal(fromOutside.autorVoz, null);
+  assert.equal(fromOutside.authorVoice, null);
 
   voiceA.leave();
   await waitFor(() => voiceA.channel === null, 5_000, "bot A to leave voice");

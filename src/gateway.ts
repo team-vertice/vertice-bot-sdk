@@ -284,28 +284,28 @@ export class Gateway {
    * Sends `identify` (op 2) on a fresh connection, or `resume` (op 6) when a
    * sequence number from a previous connection is available.
    *
-   * The payload keys (`sessao`, `intents`, `comandos`, `botoes`, `seq`) are the
-   * server contract's and stay as they are.
+   * The payload keys are the English bot contract (`session`, `intents`,
+   * `commands`, `buttons`, `seq`).
    *
    * @param ws Socket already past `hello`.
    * @param session Session to present to the server.
    */
   #identify(ws: WebSocket, session: Session): void {
-    const comandos = this.options.commands ?? [];
-    const botoes = this.options.buttons ?? [];
+    const commands = this.options.commands ?? [];
+    const buttons = this.options.buttons ?? [];
     const envelope =
       this.#seq > 0
         ? {
             op: 6,
-            d: { sessao: session.sessao, seq: this.#seq, comandos, botoes },
+            d: { session: session.session, seq: this.#seq, commands, buttons },
           }
         : {
             op: 2,
             d: {
-              sessao: session.sessao,
+              session: session.session,
               intents: this.options.intents,
-              comandos,
-              botoes,
+              commands,
+              buttons,
             },
           };
     ws.send(JSON.stringify(envelope));
@@ -357,8 +357,7 @@ export class Gateway {
    * Sends an action (op 4) to the gateway.
    *
    * Voice uses this for `join`, `leave` and `voice.signal`; the same route
-   * carries `comandos` updates. The action name (`tipo` in the payload) is the
-   * server contract's.
+   * carries `commands` updates. The action name is sent as `kind`.
    *
    * @param type Action name understood by the server.
    * @param data Action payload, merged into `d`.

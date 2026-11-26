@@ -6,19 +6,19 @@ import type { Discovery, Intent, Message, Session } from "./types.js";
  * Error thrown for every non-2xx response from the bot API.
  *
  * It carries the HTTP status and, when the server sends one, the machine-readable
- * `codigo` (e.g. `"canal"`, `"voz"`), so callers can react to the cause instead
+ * `code` (e.g. `"canal"`, `"voz"`), so callers can react to the cause instead
  * of parsing the message.
  */
 export class ApiError extends Error {
   /**
    * @param message Human-readable message taken from the server payload.
    * @param status HTTP status code of the failed response.
-   * @param codigo Server error code, when the payload provided one.
+   * @param code Server error code, when the payload provided one.
    */
   constructor(
     message: string,
     readonly status: number,
-    readonly codigo: string | null = null,
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -42,7 +42,7 @@ const TRAILING_SLASH = /\/+$/;
  * Minimal HTTP client for the `/api/bots/*` routes.
  *
  * Requests authenticate as `Bot <token>` until a session exists, then as
- * `Bearer <sessao>` — the form the server expects on message routes. There is
+ * `Bearer <session>` — the form the server expects on message routes. There is
  * no runtime dependency: it uses the global `fetch` from Node 22+.
  */
 export class Http {
@@ -106,11 +106,11 @@ export class Http {
       data = null;
     }
     if (!response.ok) {
-      const error = (data ?? {}) as { erro?: string; codigo?: string };
+      const error = (data ?? {}) as { error?: string; code?: string };
       throw new ApiError(
-        error.erro ?? `The server answered ${response.status}.`,
+        error.error ?? `The server answered ${response.status}.`,
         response.status,
-        error.codigo ?? null,
+        error.code ?? null,
       );
     }
     return data as T;
@@ -148,11 +148,11 @@ export class Http {
    * @throws {ApiError} When the channel does not exist or the bot cannot post.
    */
   async send(code: string, text: string, session?: string): Promise<Message> {
-    const response = await this.#request<{ mensagem: Message }>(
+    const response = await this.#request<{ message: Message }>(
       `/api/bots/channels/${encodeURIComponent(code)}/messages`,
       { method: "POST", session, body: { content: text } },
     );
-    return response.mensagem;
+    return response.message;
   }
 
   /**
@@ -166,8 +166,8 @@ export class Http {
   history(
     code: string,
     { before, session }: { before?: number; session?: string } = {},
-  ): Promise<{ sala: string; mensagens: Message[]; temMais: boolean }> {
-    const query = before ? `?antesDe=${before}` : "";
+  ): Promise<{ room: string; messages: Message[]; hasMore: boolean }> {
+    const query = before ? `?before=${before}` : "";
     return this.#request(
       `/api/bots/channels/${encodeURIComponent(code)}/messages${query}`,
       { session },
@@ -192,12 +192,12 @@ export class Http {
     {
       name = "file",
       mime = "application/octet-stream",
-      kind = "arquivo",
+      kind = "file",
       session,
     }: {
       name?: string;
       mime?: string;
-      kind?: "arquivo" | "voz";
+      kind?: "file" | "voice";
       session?: string;
     } = {},
   ): Promise<Message> {
@@ -209,8 +209,8 @@ export class Http {
           Authorization: session ? `Bearer ${session}` : `Bot ${this.#token}`,
           "Content-Type": mime,
           // The server undoes the percent-encoding, so accented names survive intact.
-          "X-Vertice-Nome": encodeURIComponent(name),
-          "X-Vertice-Tipo": kind,
+          "X-Vertice-Name": encodeURIComponent(name),
+          "X-Vertice-Kind": kind,
         },
         body: body as unknown as BodyInit,
       },
@@ -219,21 +219,21 @@ export class Http {
     const data = (() => {
       try {
         return JSON.parse(text) as {
-          mensagem?: Message;
-          erro?: string;
-          codigo?: string;
+          message?: Message;
+          error?: string;
+          code?: string;
         };
       } catch {
-        return {} as { mensagem?: Message; erro?: string; codigo?: string };
+        return {} as { message?: Message; error?: string; code?: string };
       }
     })();
-    if (!response.ok || !data.mensagem)
+    if (!response.ok || !data.message)
       throw new ApiError(
-        data.erro ?? `The server answered ${response.status}.`,
+        data.error ?? `The server answered ${response.status}.`,
         response.status,
-        data.codigo ?? null,
+        data.code ?? null,
       );
-    return data.mensagem;
+    return data.message;
   }
 
   /**

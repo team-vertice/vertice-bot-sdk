@@ -49,13 +49,13 @@ bot.command(
 
 /** Logs what arrives in the channel, for operator feedback. */
 bot.on("message.created", (message) => {
-  if (message.autorBot) return;
-  console.log(`${message.autor}: ${message.texto ?? `(${message.tipo})`}`);
+  if (message.authorIsBot) return;
+  console.log(`${message.author}: ${message.text ?? `(${message.kind})`}`);
 });
 
 await bot.start();
 console.log(
-  `connected as @${bot.bot?.usuario}; use !recado in channel ${CHANNEL}`,
+  `connected as @${bot.bot?.username}; use !recado in channel ${CHANNEL}`,
 );
 
 // Close the gateway on Ctrl-C / SIGTERM instead of leaving the socket open.
