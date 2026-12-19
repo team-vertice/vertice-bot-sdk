@@ -7,7 +7,7 @@
 // browser format, the browser answers, and the 440 Hz tone comes out on the
 // other side (peak > 0, that is: not silence).
 //
-//   npm run build && node testes/voz-cliente.mjs
+//   npm run build && node tests/voice-cliente.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

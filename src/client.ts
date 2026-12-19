@@ -80,7 +80,7 @@ type Listener<K extends keyof Events> = (
  * ```ts
  * const bot = new Bot({ token: process.env.VERTICE_BOT_TOKEN! });
  *
- * bot.command("ping", { descricao: "responde pong" }, async ({ reply }) => {
+ * bot.command("ping", { description: "answers pong" }, async ({ reply }) => {
  *   await reply("pong");
  * });
  *
@@ -281,8 +281,8 @@ export class Bot {
    * bot may speak. Every registered command is announced to the client's
    * autocomplete, including ones registered after `start()`.
    *
-   * `descricao` is the key the server contract expects in the announced
-   * command, so it keeps its name.
+   * `description` is the key the server contract expects in the announced
+   * command; the legacy `descricao` alias is still accepted on input.
    *
    * @param name Command name; a leading `!` or `/` is stripped.
    * @param optionsOrFn Either the options object or the handler itself.
@@ -296,7 +296,7 @@ export class Bot {
    *   await reply("pong");
    * });
    *
-   * bot.command("echo", { descricao: "repeats the text" }, async ({ rest, reply }) => {
+   * bot.command("echo", { description: "repeats the text" }, async ({ rest, reply }) => {
    *   await reply(rest);
    * });
    * ```

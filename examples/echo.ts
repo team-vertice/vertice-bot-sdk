@@ -1,18 +1,18 @@
 // Minimal example: a bot that repeats what it hears, without answering itself.
 //
-//   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/exemplos/eco.js
+//   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/examples/echo.js
 //
 // Or put the variables in a `.env` at the package root (template: `.env.example`):
 // the example loads that file on its own. The token comes from the admin panel
 // (Bots tab) and is shown only once.
-import "./ambiente.js";
+import "./ambience.js";
 import { Bot } from "../src/index.js";
 
 const token = process.env.VERTICE_BOT_TOKEN;
 if (!token) {
   console.error(
     "Missing VERTICE_BOT_TOKEN: set it in `.env` (package root) or on the command, " +
-      "e.g. VERTICE_BOT_TOKEN=vtb_… npm run eco — the `vtb_…` comes from the panel, Bots tab.",
+      "e.g. VERTICE_BOT_TOKEN=vtb_… npm run echo — the `vtb_…` comes from the panel, Bots tab.",
   );
   process.exit(1);
 }
@@ -36,10 +36,10 @@ bot.on("message.created", (message) => {
   console.log(`${message.author}: ${message.text ?? "(no text)"}`);
 });
 
-// `!eco <text>` returns the text; `!ping` answers pong.
-// Being called as `@eco` also counts — even in a channel with a prefix.
+// `!echo <text>` returns the text; `!ping` answers pong.
+// Being called as `@echo` also counts — even in a channel with a prefix.
 /** `!ping` → `pong`. */
-bot.command("ping", { descricao: "answers pong" }, async ({ reply }) => {
+bot.command("ping", { description: "answers pong" }, async ({ reply }) => {
   await reply("pong");
 });
 
@@ -49,8 +49,8 @@ bot.on("mention", async (message) => {
   await bot.send(message.room ?? "PATIO", `you called me, ${message.author}?`);
 });
 
-/** `!eco <text>` repeats whatever came after the command. */
-bot.command("eco", { descricao: "repeats whatever came after the command" }, async ({ rest, reply }) => {
+/** `!echo <text>` repeats whatever came after the command. */
+bot.command("echo", { description: "repeats whatever came after the command" }, async ({ rest, reply }) => {
   await reply(rest || "(nothing to repeat)");
 });
 

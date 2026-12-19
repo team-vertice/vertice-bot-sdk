@@ -3,7 +3,7 @@
 // the bot as `interaction.created`, and swapping the list through the SDK
 // notifies the room.
 //
-//   node testes/botoes.mjs
+//   node tests/buttons.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,9 +1,9 @@
 // Video from the bot to a person: the bot publishes the track on `video[0]`, a
-// browser-like peer (the same one as `voz-cliente.mjs`) receives the actual
+// browser-like peer (the same one as `voice-cliente.mjs`) receives the actual
 // picture, and the bot receives **nothing** from anyone — that is the contract's
 // media policy.
 //
-//   node testes/video.mjs
+//   node tests/video.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

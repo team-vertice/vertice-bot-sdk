@@ -1,6 +1,6 @@
 {
   "name": "@openvertice/bot-sdk",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "SDK to write Vértice bots: gateway, messages and voice (WebRTC)",
   "type": "module",
   "main": "./dist/src/index.js",
@@ -24,10 +24,10 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run clean && tsc -p tsconfig.json",
     "prepack": "npm run build",
-    "eco": "node dist/exemplos/eco.js",
-    "radio": "node dist/exemplos/radio.js",
-    "recado": "node dist/exemplos/recado.js",
-    "tv": "node dist/exemplos/tv.js"
+    "echo": "node dist/examples/echo.js",
+    "radio": "node dist/examples/radio.js",
+    "message": "node dist/examples/message.js",
+    "tv": "node dist/examples/tv.js"
   },
   "dependencies": {
     "@stacksjs/ts-webp": "^0.1.7",
@@ -40,11 +40,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Vortex-SA/vertice-bot-sdk.git"
+    "url": "git+https://github.com/team-vertice/vertice-bot-sdk.git"
   },
-  "homepage": "https://github.com/Vortex-SA/vertice-bot-sdk#readme",
+  "homepage": "https://github.com/team-vertice/vertice-bot-sdk#readme",
   "bugs": {
-    "url": "https://github.com/Vortex-SA/vertice-bot-sdk/issues"
+    "url": "https://github.com/team-vertice/vertice-bot-sdk/issues"
   },
   "author": "@cesarzxk",
   "license": "NON-COMMERCIAL SOFTWARE LICENSE",

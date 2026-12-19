@@ -2,7 +2,7 @@
 // radio station. It is the smallest real use of the mesh — two of these in
 // different rooms already talk to each other.
 //
-//   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/exemplos/radio.js
+//   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/examples/radio.js
 //
 // Or put the variables in a `.env` at the package root (template: `.env.example`).
 // The panel must grant the channel under "voice channels" (Bots tab).
@@ -58,7 +58,7 @@ bot.on("message.created", (message) => {
  */
 bot.command(
   "entrar",
-  { descricao: "joins the voice room and plays a tone" },
+  { description: "joins the voice room and plays a tone" },
   async ({ message, args, reply }) => {
     if (voice.channel) return void (await reply(`already in ${voice.channel}`));
     const destination =
@@ -77,7 +77,7 @@ bot.command(
 /** `!sair` leaves the voice room. */
 bot.command(
   "sair",
-  { descricao: "leaves the voice room" },
+  { description: "leaves the voice room" },
   async ({ reply }) => {
     voice.leave();
     await reply("left voice");

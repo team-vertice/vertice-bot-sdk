@@ -2,7 +2,7 @@
 // server. What is proven here is what matters — one bot's track reaches the
 // other (`ontrack`), which only happens with ICE and DTLS closed.
 //
-//   node testes/voz.mjs
+//   node tests/voice.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

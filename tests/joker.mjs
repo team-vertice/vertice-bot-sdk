@@ -3,7 +3,7 @@
 // types a command there; the bot must see it (the room is not in the discovery)
 // and answer in that very room.
 //
-//   node testes/curinga.mjs
+//   node tests/joker.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

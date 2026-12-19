@@ -2,7 +2,7 @@
 // one answers the other's command. No client, no browser — just the package as
 // it is published (`dist/`).
 //
-//   node testes/fumaca.mjs
+//   node tests/smoke.mjs
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

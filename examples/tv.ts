@@ -4,7 +4,7 @@
 // `video[0]` m-line the clients use for the screen and the beep goes on
 // `audio[0]`; no server change is needed (the media is peer-to-peer WebRTC).
 //
-//   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/exemplos/tv.js
+//   VERTICE_BOT_TOKEN=vtb_… VERTICE_URL=http://localhost:8080 node dist/examples/tv.js
 //
 // Or put the variables in a `.env` at the package root (template: `.env.example`).
 // The panel must grant the voice channel (Bots tab).
@@ -464,7 +464,7 @@ async function leaveVoice(): Promise<boolean> {
 /** `!tv [ROOM]` enters the voice room and starts publishing the pattern. */
 bot.command(
   "tv",
-  { descricao: "joins voice and broadcasts a test picture and sound" },
+  { description: "joins voice and broadcasts a test picture and sound" },
   async ({ message, args, reply }) => {
     const target = args[0]?.toUpperCase() ?? message.authorVoice?.code ?? CHANNEL;
     try {
@@ -482,7 +482,7 @@ bot.command(
 /** `!parar` takes the picture and the beep off the air, staying in the room. */
 bot.command(
   "parar",
-  { descricao: "stops broadcasting audio and video" },
+  { description: "stops broadcasting audio and video" },
   async ({ reply }) => {
     await reply((await takeOffAir()) ? STOPPED : ALREADY_STOPPED);
   },
@@ -491,7 +491,7 @@ bot.command(
 /** `!sair` stops transmitting and leaves the voice room. */
 bot.command(
   "sair",
-  { descricao: "stops broadcasting and leaves voice" },
+  { description: "stops broadcasting and leaves voice" },
   async ({ reply }) => {
     await reply((await leaveVoice()) ? LEFT : NOT_IN_VOICE);
   },
@@ -500,7 +500,7 @@ bot.command(
 /** `!quadros` reports the generator: useful to prove the bot is still alive. */
 bot.command(
   "quadros",
-  { descricao: "how many frames were generated so far" },
+  { description: "how many frames were generated so far" },
   async ({ reply }) => {
     const where = voice.channel ?? "out of voice";
     const state = voice.video ? "broadcasting" : "stopped";

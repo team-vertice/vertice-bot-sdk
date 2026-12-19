@@ -10,7 +10,7 @@
 //   5. `close()` wakes a `connect()` sleeping in backoff and does not retry;
 //   6. `close()` during the handshake settles and does not open another socket.
 //
-//   npm run build && node testes/gateway-reconexao.mjs
+//   npm run build && node tests/gateway-reconexao.mjs
 import assert from "node:assert/strict";
 import { Gateway } from "../dist/src/gateway.js";
 
